@@ -40,6 +40,7 @@
     byId('session-banner').textContent='Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
     byId('session-sidebar').textContent='Operación de SICAR Cobranza';
     byId('session-footer').textContent='SICAR Cobranza · Supabase';
+    if(typeof requireWorkspace==='function')requireWorkspace(role);
   }
 
   async function authorize(session){
@@ -50,9 +51,12 @@
       showLogin();
       return;
     }
-    setStatus('Verificando tu acceso…');
-    app.hidden=true;
-    auth.hidden=false;
+    if(sessionUser?.id!==session.user.id){
+      setStatus('Verificando tu acceso…');
+      app.hidden=true;
+      auth.hidden=false;
+      if(sessionUser)window.AmorRemote?.leave();
+    }
     try{
       const {data:{user},error:userError}=await client.auth.getUser();
       if(request!==sequence)return;

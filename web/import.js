@@ -159,6 +159,7 @@ let importPreview=null;
 let importSession=0;
 function clearImportPreview(){importPreview=null;importSession++;}
 function importView(){
+  if(operatorWorkspace()&&!workGroup())return head('Importar ventas','Selecciona un archivo de SICAR.')+workPrompt;
   if(!ledger.groups.some(g=>g.open))return head('Importar ventas','Selecciona un archivo de SICAR.')+'<p class="empty">Necesitas un grupo abierto para importar ventas.</p>';
   return head('Importar ventas','Revisa el archivo antes de guardar las ventas. Se reconoce Excel .xlsx y PDF con texto.')
     +`<section class="panel report-card"><form id="sales-import"><div class="form-grid">${groupSelect()}
@@ -215,6 +216,7 @@ document.addEventListener('submit',async event=>{
   save.disabled=true;
   try{
     const group=Number(new FormData(event.target).get('group'));
+    if(!canWriteInGroup(group))throw new Error('Selecciona un grupo de trabajo para importar ventas.');
     const rows=importPreview;
     let result;
     if(window.AmorRemote?.live)result=await window.AmorRemote.command('sale.import',{group,rows});

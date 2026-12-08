@@ -18,7 +18,7 @@ const initials=s=>String(s).trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join
 const routeLabel=sale=>routeNames[sale.route]||ledger.advisors.find(a=>a.id===sale.advisor)?.name||'Sin grupo asignado';
 const liveMode=()=>!!window.AmorRemote?.live;
 const today=()=>new Date().toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'});
-const filtered=()=>sales.filter(s=>(!query||normalize(s.name+' '+s.folio).includes(normalize(query)))&&(routeFilter===''||s.route===Number(routeFilter))&&(!statusFilter||status(s)===statusFilter));
+const filtered=()=>workSales().filter(s=>(!query||normalize(s.name+' '+s.folio).includes(normalize(query)))&&(routeFilter===''||s.route===Number(routeFilter))&&(!statusFilter||status(s)===statusFilter));
 const totalBalance=()=>sales.reduce((a,s)=>a+balance(s),0);
 const totalPaid=()=>sales.reduce((a,s)=>a+paid(s),0);
 const button=(label,action,style='primary')=>`<button class="button ${style}" data-action="${action}">${label}</button>`;
@@ -51,6 +51,7 @@ function settings(){
 function availableSection(key){return !!sections[key]&&(key!=='usuarios'||window.AmorRemote?.admin);}
 function render(){
  if(!availableSection(page))page='resumen';
+ renderWorkspace();
  document.getElementById('breadcrumb').textContent=sections[page];
  document.getElementById('nav').innerHTML=Object.entries(sections).filter(([key])=>availableSection(key)).map(([key,title])=>`<a href="#${key}" class="${page===key?'active':''}" ${page===key?'aria-current="page"':''}>${svg(key)}${title}${key==='rutas'?`<span class="nav-count">${ledger.groups.length}</span>`:''}</a>`).join('');
  const views={resumen:overview,rutas:routes,grupos:groupsView,nuevaVenta:salesEntryView,movimientos:auxiliaryView,ventas:collection,cobranza:collection,abonos,comisiones:fullCommissionsView,bonos:bonosView,arqueos:cutView,reportes:reports,auditoria:auditView,configuracion:settings};

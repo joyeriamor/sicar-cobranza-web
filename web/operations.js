@@ -32,11 +32,13 @@ function operationDialog(){
 }
 let activeSale,activeOperation,correctingOperation=false;
 function openOperation(id){
-  if(!sales.length){toast('Registra o importa una venta antes de capturar un cobro.');return;}
+  const list=workSales();
+  if(!list.length){toast('Registra o importa una venta antes de capturar un cobro.');return;}
+  if(operatorWorkspace()&&!workGroup()&&!operationFor(list.find(s=>s.id===Number(id)))){openWorkspace();return;}
   operationDialog();
-  const selected=sales.find(s=>s.id===Number(id))||sales.find(s=>!operationFor(s)||balance(s)>0)||sales[0];
+  const selected=list.find(s=>s.id===Number(id))||list.find(s=>!operationFor(s)||balance(s)>0)||list[0];
   document.getElementById('operation-form').reset();
-  document.getElementById('op-sale').innerHTML=sales.map(s=>`<option value="${s.id}" ${s===selected?'selected':''}>${esc(s.name)} · ${esc(s.folio)} · ${mxn(s.amount)}</option>`).join('');
+  document.getElementById('op-sale').innerHTML=list.map(s=>`<option value="${s.id}" ${s===selected?'selected':''}>${esc(s.name)} · ${esc(s.folio)} · ${mxn(s.amount)}</option>`).join('');
   loadOperation();document.getElementById('operation-dialog').showModal();
 }
 function loadOperation(correction=false){
@@ -44,13 +46,13 @@ function loadOperation(correction=false){
   activeSale=sales.find(s=>s.id===Number(document.getElementById('op-sale').value));activeOperation=operationFor(activeSale);
   const prior=activeOperation;
   const remote=window.AmorRemote?.live;
-  const available=ledger.groups.filter(g=>g.advisor===activeSale.advisor&&g.open);
+  const available=ledger.groups.filter(g=>g.advisor===activeSale.advisor&&g.open&&canWriteInGroup(g.id));
   const group=prior?ledger.groups.find(g=>g.id===prior.group):null;
   const options=group?[group]:available;
   document.getElementById('op-group-label').hidden=!remote;
   const groupInput=document.getElementById('op-group');
   groupInput.innerHTML=options.map(g=>`<option value="${g.id}" ${g.id===activeGroupId?'selected':''}>${esc(g.name)}</option>`).join('');
-  groupInput.disabled=!!prior;
+  groupInput.disabled=!!prior||operatorWorkspace();
   document.getElementById('op-correct').hidden=!(remote&&window.AmorRemote.admin&&prior&&group?.open&&!correctingOperation);
   document.getElementById('op-payment-caption').textContent=correctingOperation?'Total acumulado corregido':'Abono de hoy';
   document.getElementById('op-context').textContent=correctingOperation?'La corrección conserva el grupo original y registra la diferencia en el historial.':remote?'Cobranza en Supabase.':'Vista de prueba · Guardado local.';
@@ -83,11 +85,17 @@ function previewOperation(){
     if(window.AmorRemote?.live){
       if(!document.getElementById('op-group').value)throw new Error('Selecciona un grupo abierto del asesor.');
       if(activeOperation&&!ledger.groups.find(g=>g.id===activeOperation.group)?.open)throw new Error('El corte está cerrado.');
+      if(!canWriteInGroup(document.getElementById('op-group').value))throw new Error('Selecciona este grupo como grupo de trabajo para registrar cobros.');
     }else if(ledgerError)throw new Error(ledgerError);
     const r=AmorRules.validarRegistro(input);
     document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente)],['Saldo al guardar',mxn(r.saldo)],['Comisión promotora',mxn(r.comisionPromotora)]].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir datos, si tu cuenta está habilitada.</p>':''}`;
     error.textContent='';save.disabled=false;
-  }catch(e){error.textContent=e.message;document.getElementById('op-result').innerHTML='';save.disabled=true;}
+  }catch(e){
+    error.textContent=e.message;
+    document.getElementById('op-result').innerHTML=activeOperation
+      ?`<dl class="calculation"><div><dt>Pago registrado</dt><dd>${mxn(activeOperation.pagoCliente)}</dd></div><div><dt>Saldo</dt><dd>${mxn(activeOperation.saldo)}</dd></div></dl>`:'';
+    save.disabled=true;
+  }
 }
 function submitOperation(event){
   event.preventDefault();
@@ -114,12 +122,14 @@ async function submitRemoteOperation(){
   const error=document.getElementById('op-error');
   if(save.disabled)return;
   try{
+    const group=Number(document.getElementById('op-group').value);
+    if(!canWriteInGroup(group))throw new Error('Selecciona este grupo como grupo de trabajo para registrar cobros.');
     const data=operationInput();
     AmorRules.validarRegistro(data);
     if(correctingOperation&&!confirm('¿Guardar la corrección? Un cambio de modalidad o un pago corregido a cero puede sustituir la comisión anterior.'))return;
     save.disabled=true;
     const result=await window.AmorRemote.command(correctingOperation?'cobro.corregir':'cobro.guardar',{
-      group:Number(document.getElementById('op-group').value),sale:activeSale.id,version:activeOperation?.revision??null,
+      group,sale:activeSale.id,version:activeOperation?.revision??null,
       tipo:data.tipo,nota:data.nota,aplicado:data.aplicado,pase:data.pase,consigna:data.consigna,
       especial:data.especial,pago:data.pago,method:document.getElementById('op-method').value,
       notes:document.getElementById('op-notes').value.trim()
@@ -142,7 +152,7 @@ function bonosView(){
   const register=(key,type,amount,name)=>{
     const prior=ledger.differences.find(d=>d.group===group.id&&d.tipo===type);
     if(prior)return `<p>Registrado · ${esc(prior.name)} · ${mxn(prior.amount)} · ${esc(prior.folio)}</p>`;
-    if(!amount||!group.open||!window.AmorRemote?.live)return '';
+    if(!amount||!group.open||!window.AmorRemote?.live||!canWriteInGroup(group.id))return '';
     const isCash=key==='efectivo';
     return `<form data-command="bonus.register"><input type="hidden" name="group" value="${group.id}">
       <input type="hidden" name="bonus" value="${key}"><input type="hidden" name="expected" value="${amount}">

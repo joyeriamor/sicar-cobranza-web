@@ -21,3 +21,9 @@ body{background:var(--bg);color:var(--ink)}::selection{background:var(--accent);
 @media(max-width:760px){.appearance-dialog{padding:20px}.theme-presets{grid-template-columns:repeat(2,minmax(0,1fr))}.theme-sample{grid-template-columns:90px minmax(0,1fr)}.sample-rail{padding:18px 7px}.sample-rail strong{font-size:17px}.theme-sample section{padding:18px 12px}.theme-sample h3{font-size:20px}.theme-mode label{padding:12px 10px;gap:7px}.theme-mode small{font-size:10px}.appearance-trigger{font-size:10px;padding:8px;max-width:150px}.appearance-dialog .dialog-actions{bottom:-20px}.auth-tools{top:12px}}
 
 #main details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto}
+
+.work-dialog{width:min(560px,calc(100% - 30px))}
+.work-dialog .dialog-actions{flex-wrap:wrap}
+.work-context{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px clamp(18px,4vw,40px);background:var(--surface);border-bottom:1px solid var(--line)}
+.work-context[hidden]{display:none}
+.work-context .button{min-height:34px;padding:8px 14px}

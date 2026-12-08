@@ -15,6 +15,98 @@ function commitCommand(type,data,id=crypto.randomUUID()){
  const next=AmorWorkflow.apply(ledger,{id,type,data});saveLedger(next);syncCatalogs();render();return next;
 }
 let activeGroupId=null;
+let workAdvisorId=null,workSelectionComplete=false;
+const operatorWorkspace=()=>window.AmorRemote?.live&&!window.AmorRemote.admin;
+const workGroup=()=>ledger.groups.find(g=>g.id===activeGroupId&&g.open);
+const canWriteInGroup=id=>!operatorWorkspace()||workGroup()?.id===Number(id);
+const workPrompt='<p class="empty">Selecciona un grupo de trabajo para registrar movimientos. <button type="button" class="button secondary" data-open-work>Cambiar asesor o grupo</button></p>';
+const workSales=()=>operatorWorkspace()&&workAdvisorId?sales.filter(s=>s.advisor===workAdvisorId):sales;
+
+function resetWorkspace(){
+ workAdvisorId=null;
+ activeGroupId=null;
+ workSelectionComplete=false;
+ const dialog=document.getElementById('work-dialog');
+ if(dialog?.open)dialog.close();
+}
+
+function renderWorkspace(){
+ const bar=document.getElementById('work-context');
+ bar.hidden=!operatorWorkspace()||!workSelectionComplete;
+ if(bar.hidden){bar.innerHTML='';return;}
+ const advisor=ledger.advisors.find(a=>a.id===workAdvisorId);
+ bar.innerHTML=`<span>${advisor?`<strong>${esc(advisor.name)}</strong> · `:''}${esc(workGroup()?.name||'Sin grupo activo')}</span>
+  <button type="button" class="button secondary" data-open-work>Cambiar asesor o grupo</button>`;
+}
+
+function openWorkspace(required=false){
+ const dialog=document.getElementById('work-dialog');
+ if(dialog.open||!operatorWorkspace())return;
+ const form=dialog.querySelector('form');
+ form.dataset.required=String(required);
+ renderWorkspaceStep(form,'advisor',workAdvisorId);
+ dialog.showModal();
+ form.querySelector('select,button').focus();
+}
+
+function requireWorkspace(role){
+ if(role==='usuario'&&!workSelectionComplete)openWorkspace(true);
+}
+
+function renderWorkspaceStep(form,step,advisorId){
+ form.dataset.step=step;
+ form.dataset.advisor=advisorId??'';
+ const advisor=ledger.advisors.find(a=>a.id===advisorId);
+ const groups=ledger.groups.filter(g=>g.open&&g.advisor===advisorId);
+ const title=step==='advisor'?'¿Con qué asesor vas a trabajar?':step==='create'?'Agregar grupo':'¿Con qué grupo vas a trabajar?';
+ const cancel=form.dataset.required==='true'
+  ?'<button type="button" class="button secondary" data-work-action="signout">Salir de la sesión</button>'
+  :'<button type="button" class="button secondary" data-work-action="cancel">Cancelar</button>';
+ const fieldset=step==='advisor'
+  ?(ledger.advisors.length?`<label>Asesor<select name="advisor" required><option value="">Selecciona un asesor</option>
+    ${ledger.advisors.map(a=>`<option value="${esc(a.id)}" ${a.id===advisorId?'selected':''}>${esc(a.name)}</option>`).join('')}
+    </select></label>`:'<p>No hay asesores disponibles para tu cuenta.</p>')
+  :`<p class="muted">Asesor de trabajo <strong>${esc(advisor?.name||'')}</strong></p>`+
+   (step==='create'?field('name','Nombre del grupo','text','','maxlength="100"'):
+    groups.length?`<label>Grupo abierto<select name="group" required><option value="">Selecciona un grupo</option>
+      ${groups.map(g=>`<option value="${g.id}" ${g.id===activeGroupId?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>`:
+     '<p class="muted">Este asesor aún no tiene grupos abiertos disponibles.</p>');
+ const actions=step==='advisor'
+  ?cancel+(ledger.advisors.length?'<button type="submit" class="button primary">Continuar</button>':'<button type="button" class="button primary" data-work-action="without">Entrar sin grupo</button>')
+  :step==='group'?
+   '<button type="button" class="button secondary" data-work-action="advisor">Volver</button><button type="button" class="button secondary" data-work-action="without">Entrar sin grupo</button><button type="button" class="button secondary" data-work-action="create">Agregar grupo</button>'+
+   (groups.length?'<button type="submit" class="button primary">Usar grupo</button>':'')
+  :'<button type="button" class="button secondary" data-work-action="group">Volver</button><button type="submit" class="button primary">Guardar y usar grupo</button>';
+ form.innerHTML=`<div class="dialog-head"><h2 id="work-title">${title}</h2></div>${fieldset}
+  <p class="management-error" role="alert"></p><div class="dialog-actions">${actions}</div>`;
+}
+
+function setWorkspace(advisorId,groupId=null){
+ const group=ledger.groups.find(g=>g.id===Number(groupId)&&g.open);
+ if(groupId&&!group)throw new Error('El grupo ya no está disponible. Vuelve a seleccionar un grupo abierto.');
+ if(group&&group.advisor!==advisorId){
+  const advisor=ledger.advisors.find(a=>a.id===group.advisor);
+  throw new Error(`El grupo abierto ya pertenece a ${advisor?.name||'otro asesor'}. Vuelve y selecciona ese asesor para usarlo.`);
+ }
+ if(advisorId&&!ledger.advisors.some(a=>a.id===advisorId))throw new Error('El asesor ya no está disponible para tu cuenta.');
+ workAdvisorId=advisorId||null;
+ activeGroupId=group?.id??null;
+ workSelectionComplete=true;
+ if(group)cutGroup=group.id;
+ query='';
+ routeFilter='';
+ statusFilter='';
+ if(typeof clearImportPreview==='function')clearImportPreview();
+ document.getElementById('work-dialog').close();
+ render();
+ document.querySelector('#work-context [data-open-work]')?.focus();
+}
+
+document.getElementById('work-dialog').addEventListener('cancel',event=>{
+ const {dataset}=event.currentTarget.querySelector('form');
+ if(dataset.required==='true'||dataset.busy)event.preventDefault();
+});
+
 function groupDate(date){
  return date?new Date(date).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City',day:'numeric',month:'short',year:'numeric'}):'—';
 }
@@ -23,7 +115,13 @@ function groupCaption(group){
 }
 const groupChoices=(selected,openOnly=false)=>ledger.groups.filter(g=>!openOnly||g.open).map(g=>`<option value="${g.id}" ${Number(selected)===g.id?'selected':''}>${esc(groupCaption(g))}</option>`).join('');
 function field(name,label,type='text',value='',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra} required></label>`;}
-function groupSelect(selected=activeGroupId){return `<label>Grupo / corte<select name="group" required>${groupChoices(selected,true)}</select></label>`;}
+function groupSelect(selected=activeGroupId){
+ if(operatorWorkspace()){
+  const group=workGroup();
+  return group?`<label>Grupo / corte<input value="${esc(group.name)}" readonly></label><input type="hidden" name="group" value="${group.id}">`:'';
+ }
+ return `<label>Grupo / corte<select name="group" required>${groupChoices(selected,true)}</select></label>`;
+}
 function formBox(type,title,fields,submit='Guardar'){return `<section class="panel report-card"><h2>${title}</h2><form data-command="${type}"><div class="form-grid">${fields}</div><p class="management-error" role="alert"></p><div class="dialog-actions"><button class="button primary">${submit}</button></div></form></section>`;}
 function selectWorkGroup(id){
  const group=ledger.groups.find(g=>g.id===Number(id)&&g.open);
@@ -41,10 +139,10 @@ function groupsView(){
  const hasOpenGroup=ledger.groups.some(g=>g.open);
  const advisors=ledger.advisors.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
  const advisorForm=canCreateAdvisor?formBox('advisor.create','Nuevo asesor',field('name','Nombre')):'';
- const groupForm=formBox('group.create','Nuevo grupo',
+ const groupForm=operatorWorkspace()?'':formBox('group.create','Nuevo grupo',
   field('name','Nombre del grupo','text','','maxlength="100"')
   +`<label>Asesor para un grupo nuevo<select name="advisor"><option value="">Selecciona un asesor</option>${advisors}</select></label>`);
- const selector=hasOpenGroup?`<section class="panel report-card"><h2>Grupo de trabajo</h2>
+ const selector=hasOpenGroup&&!operatorWorkspace()?`<section class="panel report-card"><h2>Grupo de trabajo</h2>
   ${active?`<p>Grupo activo: <strong>${esc(active.name)}</strong></p>`:''}
   <form id="select-active-group"><div class="form-grid">${groupSelect()}</div>
    <div class="dialog-actions"><button class="button secondary" type="submit">Usar grupo</button></div>
@@ -59,12 +157,12 @@ function groupsView(){
     <button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td>
   <td><button class="table-action" data-cut="${g.id}">Ver corte ↗</button></td></tr>`).join('');
  return head('Grupos y asesores','Usa un grupo abierto o crea un corte nuevo. Los cortes cerrados conservan su historial.')
-  +selector+`<div class="report-grid">${advisorForm}${groupForm}</div>
-   <section class="panel"><div class="panel-head"><h2>Cortes registrados</h2><span>${ledger.groups.length} grupos</span></div>
+  +selector+(advisorForm||groupForm?`<div class="report-grid">${advisorForm}${groupForm}</div>`:'')
+  +`<section class="panel"><div class="panel-head"><h2>Cortes registrados</h2><span>${ledger.groups.length} grupos</span></div>
     <div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>ASESOR</th><th>ESTADO</th><th>APERTURA</th><th>FECHA DE CIERRE</th><th>RENOMBRAR</th><th>CONSULTAR</th></tr></thead>
     <tbody>${entries}</tbody></table></div></section>`;
 }
-function salesEntryView(){return head('Registrar venta','El folio y la fecha identifican cada venta.')+(ledger.groups.some(g=>g.open)?formBox('sale.create','Nueva venta',groupSelect()+field('date','Fecha','date',new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}))+field('folio','Folio')+field('name','Nombre del cliente')+field('amount','Importe de venta','number','', 'min="0.01" step="0.01"')):'<p class="empty">Abre un grupo para registrar ventas.</p>');}
+function salesEntryView(){return head('Registrar venta','El folio y la fecha identifican cada venta.')+(operatorWorkspace()&&!workGroup()?workPrompt:ledger.groups.some(g=>g.open)?formBox('sale.create','Nueva venta',groupSelect()+field('date','Fecha','date',new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}))+field('folio','Folio')+field('name','Nombre del cliente')+field('amount','Importe de venta','number','', 'min="0.01" step="0.01"')):'<p class="empty">Abre un grupo para registrar ventas.</p>');}
 const differenceTypes=['PXC','Garantía','Contado','Cartón','REGALO X VTA ESP','REGALO AUTORIZADO','CANCELACION N. CREDITO','DEVOLUCION N. CREDITO','Bono Invitada','Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar','Bono de Casa','Bono en Efectivo'];
 let auxiliaryTab='differences';
 function auxiliaryView(){
@@ -76,7 +174,7 @@ function auxiliaryView(){
  if(auxiliaryTab==='enrollments')form=formBox('enrollment.create','Registrar inscripción',common+field('amount','Costo de inscripción','number',100,'min="1" step="0.01"'));
  if(auxiliaryTab==='overdue')form=formBox('overdue.create','Registrar comisión atrasada',common+field('folio','Grupo de referencia')+field('month','Mes de comisión')+field('amount','Comisión por pagar','number','','min="1" step="0.01"'));
  const list=ledger[auxiliaryTab];
- return head('Operaciones del corte','Cada movimiento queda asociado a su grupo y conserva su efecto financiero.')+`<div class="page-actions module-tabs">${Object.entries(tabs).map(([key,title])=>`<button class="button ${key===auxiliaryTab?'primary':'secondary'}" data-aux-tab="${key}">${title}</button>`).join('')}</div>`+form+`<section class="panel"><div class="panel-head"><h2>${tabs[auxiliaryTab]} registradas</h2><span>${list.length} registros</span></div><div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>CLIENTE</th><th>FOLIO / CONCEPTO</th><th>IMPORTE</th><th>DETALLE</th></tr></thead><tbody>${[...list].reverse().map(x=>`<tr><td>${esc(ledger.groups.find(g=>g.id===x.group)?.name||'')}</td><td>${esc(x.name)}</td><td>${esc(x.folio||'—')} · ${esc(x.tipo||'')}</td><td>${mxn(x.amount)}</td><td>${auxiliaryTab==='differences'?`Pago ${mxn(x.paid)} · Diferencia ${mxn(x.difference)}`:auxiliaryTab==='overdue'?x.paid?`Pagada · ${esc(x.paidAt)}`:`<button class="table-action" data-overdue-pay="${esc(x.id)}">Marcar pagada</button>`:esc([x.month,x.originGroup].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div>${list.length?'':'<p class="empty">Aún no hay movimientos registrados.</p>'}</section>`;
+ return head('Operaciones del corte','Cada movimiento queda asociado a su grupo y conserva su efecto financiero.')+`<div class="page-actions module-tabs">${Object.entries(tabs).map(([key,title])=>`<button class="button ${key===auxiliaryTab?'primary':'secondary'}" data-aux-tab="${key}">${title}</button>`).join('')}</div>`+(operatorWorkspace()&&!workGroup()?workPrompt:form)+`<section class="panel"><div class="panel-head"><h2>${tabs[auxiliaryTab]} registradas</h2><span>${list.length} registros</span></div><div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>CLIENTE</th><th>FOLIO / CONCEPTO</th><th>IMPORTE</th><th>DETALLE</th></tr></thead><tbody>${[...list].reverse().map(x=>`<tr><td>${esc(ledger.groups.find(g=>g.id===x.group)?.name||'')}</td><td>${esc(x.name)}</td><td>${esc(x.folio||'—')} · ${esc(x.tipo||'')}</td><td>${mxn(x.amount)}</td><td>${auxiliaryTab==='differences'?`Pago ${mxn(x.paid)} · Diferencia ${mxn(x.difference)}`:auxiliaryTab==='overdue'?x.paid?`Pagada · ${esc(x.paidAt)}`:canWriteInGroup(x.group)?`<button class="table-action" data-overdue-pay="${esc(x.id)}">Marcar pagada</button>`:'Pendiente':esc([x.month,x.originGroup].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div>${list.length?'':'<p class="empty">Aún no hay movimientos registrados.</p>'}</section>`;
 }
 let cutGroup=1;
 function cutView(){
@@ -87,12 +185,47 @@ function cutView(){
  const label={cobros:'Cobros',differences:'Diferencias',commissions:'Comisiones pagadas',overdue:'Comisiones atrasadas',recoveries:'Recuperaciones',enrollments:'Inscripciones',total:'Importe del corte'};
  let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')+`<section class="panel report-card"><label>Grupo / corte<select id="cut-group">${groupChoices(g.id)}</select></label><dl class="calculation">${Object.entries(label).map(([k,name])=>`<div><dt>${name}</dt><dd>${mxn(r[k])}</dd></div>`).join('')}</dl><button class="button secondary" data-export-cut="${g.id}">↓ Exportar corte</button></section>`;
  if(close){html+=`<section class="panel report-card"><h2>Corte cerrado</h2><p>${esc(new Date(close.date).toLocaleString('es-MX'))}</p><dl class="calculation">${[['Efectivo',close.cash],['Depósitos',close.deposit],['Gastos',close.totalGastos],['Por entregar',close.esperado],['Total entregado',close.totalEntregado],['Diferencia',close.difference]].map(([k,v])=>`<div><dt>${k}</dt><dd>${mxn(v)}</dd></div>`).join('')}</dl><p class="muted">Los movimientos de este grupo están bloqueados.</p><ul>${close.expenses.map(e=>`<li>${esc(e.concept)}: ${mxn(e.monto)}</li>`).join('')}</ul></section>`;}
- else html+=formBox('group.close','Cerrar corte',`<input type="hidden" name="group" value="${g.id}">`+field('cash','Efectivo entregado','number',0,'min="0" step="0.01"')+field('deposit','Depósitos entregados','number',0,'min="0" step="0.01"')+'<div class="expense-list"><h3>Gastos</h3><div id="expense-rows"></div><button type="button" class="button secondary" data-add-expense>＋ Agregar gasto</button></div>','Guardar arqueo y cerrar corte');
+ else if(canWriteInGroup(g.id))html+=formBox('group.close','Cerrar corte',`<input type="hidden" name="group" value="${g.id}">`+field('cash','Efectivo entregado','number',0,'min="0" step="0.01"')+field('deposit','Depósitos entregados','number',0,'min="0" step="0.01"')+'<div class="expense-list"><h3>Gastos</h3><div id="expense-rows"></div><button type="button" class="button secondary" data-add-expense>＋ Agregar gasto</button></div>','Guardar arqueo y cerrar corte');
  return html;
 }
-function fullCommissionsView(){return head('Comisiones','Selecciona y registra el pago; las comisiones pagadas se descuentan del corte.')+`<section class="panel"><div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>CLIENTE</th><th>ORIGEN</th><th>COMISIÓN</th><th>ESTADO / ACCIÓN</th></tr></thead><tbody>${ledger.commissions.map(c=>{const sale=sales.find(s=>s.id===c.sale);return `<tr><td>${esc(ledger.groups.find(g=>g.id===c.group)?.name||'')}</td><td>${esc(c.name||sale?.name||'')}</td><td>${esc(c.tipo)} · ${esc(c.folio||sale?.folio||'')}</td><td>${mxn(c.amount)}</td><td>${c.paid?'Pagada · '+esc(new Date(c.paidAt).toLocaleDateString('es-MX')):`<button class="table-action" data-commission-select="${esc(c.id)}">${c.selected?'Seleccionada ✓':'Seleccionar'}</button> <button class="table-action" data-commission-pay="${esc(c.id)}">Registrar pago</button>`}</td></tr>`;}).join('')}</tbody></table></div>${ledger.commissions.length?'':'<p class="empty">No hay comisiones generadas.</p>'}</section>`;}
+function fullCommissionsView(){return head('Comisiones','Selecciona y registra el pago; las comisiones pagadas se descuentan del corte.')+`<section class="panel"><div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>CLIENTE</th><th>ORIGEN</th><th>COMISIÓN</th><th>ESTADO / ACCIÓN</th></tr></thead><tbody>${ledger.commissions.map(c=>{const sale=sales.find(s=>s.id===c.sale);return `<tr><td>${esc(ledger.groups.find(g=>g.id===c.group)?.name||'')}</td><td>${esc(c.name||sale?.name||'')}</td><td>${esc(c.tipo)} · ${esc(c.folio||sale?.folio||'')}</td><td>${mxn(c.amount)}</td><td>${c.paid?'Pagada · '+esc(new Date(c.paidAt).toLocaleDateString('es-MX')):canWriteInGroup(c.group)?`<button class="table-action" data-commission-select="${esc(c.id)}">${c.selected?'Seleccionada ✓':'Seleccionar'}</button> <button class="table-action" data-commission-pay="${esc(c.id)}">Registrar pago</button>`:'Pendiente'}</td></tr>`;}).join('')}</tbody></table></div>${ledger.commissions.length?'':'<p class="empty">No hay comisiones generadas.</p>'}</section>`;}
 document.addEventListener('submit',async event=>{
  const form=event.target;
+ if(form.id==='work-form'){
+  event.preventDefault();
+  if(form.dataset.busy)return;
+  const {step,advisor}=form.dataset;
+  const data=new FormData(form);
+  const error=form.querySelector('.management-error');
+  error.textContent='';
+  try{
+   if(step==='advisor'){
+    const selected=data.get('advisor');
+    if(!ledger.advisors.some(a=>a.id===selected))throw new Error('Selecciona un asesor disponible.');
+    renderWorkspaceStep(form,'group',selected);
+    form.querySelector('select,button').focus();
+   }else if(step==='group'){
+    const group=Number(data.get('group'));
+    if(!group)throw new Error('Selecciona un grupo abierto.');
+    setWorkspace(advisor,group);
+   }else{
+    const buttons=[...form.querySelectorAll('button')];
+    const name=data.get('name').trim();
+    if(!name)throw new Error('Escribe el nombre del grupo.');
+    form.dataset.busy='true';
+    buttons.forEach(button=>button.disabled=true);
+    try{
+     const result=await window.AmorRemote.command('group.create',{name,advisor});
+     setWorkspace(advisor,result.id);
+     toast(result.reutilizado?'Se seleccionó el grupo existente.':'Grupo creado y seleccionado.');
+    }finally{
+     delete form.dataset.busy;
+     buttons.forEach(button=>button.disabled=false);
+    }
+   }
+  }catch(e){error.textContent=e.message;}
+  return;
+ }
  if(form.id==='select-active-group'){
   event.preventDefault();
   try{selectWorkGroup(new FormData(form).get('group'));}catch(error){toast(error.message);}
@@ -103,6 +236,7 @@ document.addEventListener('submit',async event=>{
  if(save?.disabled)return;
  try{
   const data=Object.fromEntries(new FormData(form));
+  if(data.group&&form.dataset.command!=='group.rename'&&!canWriteInGroup(data.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
   if(form.dataset.command==='bonus.register'&&!confirm('¿Registrar el bono completo para este grupo?'))return;
   if(form.dataset.command==='group.close'){
    data.expenses=[...form.querySelectorAll('[data-expense-row]')].map(row=>({concept:row.querySelector('[name="expenseConcept"]').value,monto:row.querySelector('[name="expenseAmount"]').value}));
@@ -130,6 +264,18 @@ document.addEventListener('change',event=>{if(event.target.id==='cut-group'){cut
 document.addEventListener('click',async event=>{
  const target=event.target.closest('button');if(!target)return;
  try{
+  if(target.hasAttribute('data-open-work'))openWorkspace();
+  if(target.dataset.workAction){
+   const form=target.form,action=target.dataset.workAction;
+   if(form.dataset.busy)return;
+   if(action==='signout')document.getElementById('sign-out').click();
+   else if(action==='cancel')document.getElementById('work-dialog').close();
+   else if(action==='without')setWorkspace(form.dataset.advisor);
+   else{
+    renderWorkspaceStep(form,action,form.dataset.advisor);
+    form.querySelector('select,input,button').focus();
+   }
+  }
   if(target.dataset.auxTab){auxiliaryTab=target.dataset.auxTab;render();}
   if(target.dataset.cut){cutGroup=Number(target.dataset.cut);if(location.hash==='#arqueos'){page='arqueos';render();}else location.hash='arqueos';}
   if(target.hasAttribute('data-add-expense'))document.getElementById('expense-rows').insertAdjacentHTML('beforeend',`<div data-expense-row class="expense-row"><input name="expenseConcept" placeholder="Concepto" aria-label="Concepto del gasto" required><input name="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0.00" aria-label="Importe del gasto" required><button type="button" class="button secondary" data-remove-expense>Quitar</button></div>`);
@@ -143,6 +289,8 @@ document.addEventListener('click',async event=>{
 
 async function runManagementCommand(action,data){
  if(window.AmorRemote?.live){
+  const record=(action==='overdue.pay'?ledger.overdue:ledger.commissions).find(row=>row.id===data.id);
+  if(!canWriteInGroup(record?.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
   const result=await window.AmorRemote.command(action,data);
   toast('Operación guardada en Supabase.');
   return result;

@@ -6,8 +6,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 function start(storage=new Map()){
  const nodes=new Map(),handlers={},timers=[];
- const node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',innerHTML:'',style:{},classList:{toggle(){},remove(){}},addEventListener(){},reset(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
- const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
+ const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){},remove(){}},addEventListener(){},querySelector:s=>node(s==='form'?'work-form':s),reset(){},focus(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
+ const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelector:node,querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
  const context=vm.createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},location:{hash:''},window:{addEventListener(){},scrollTo(){}},setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout(){},console,Intl,Date,crypto:{randomUUID:()=>String(Math.random())},confirm:()=>true});
  for(const file of ['business-rules.js','workflow.js','management.js','operations.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  return {run:s=>vm.runInContext(s,context),node,storage,handlers};
@@ -49,13 +49,38 @@ test('El alta de grupo solo presenta nombre y asesor',()=>{
  assert.equal(a.run('ledger.groups.at(-1).special'),false);
 });
 
-test('El operador puede abrir el formulario de grupo y elegir un grupo autorizado',()=>{
+test('El inicio del operador pide asesor y solo ofrece sus grupos abiertos',()=>{
  const a=start();
- a.run("window.AmorRemote={live:true,admin:false};page='grupos';render()");
- assert.match(a.node('main').innerHTML,/Nuevo grupo/);
- assert.match(a.node('main').innerHTML,/Usar grupo/);
- assert.doesNotMatch(a.node('main').innerHTML,/Nuevo asesor|Comisión especial/);
- a.run("selectWorkGroup(3);page='nuevaVenta';render()");
- assert.match(a.node('main').innerHTML,/<option value="3" selected>/);
- assert.throws(()=>a.run('selectWorkGroup(999)'),/Selecciona un grupo abierto/);
+ a.run(`window.AmorRemote={live:true,admin:false};
+  ledger.advisors.push({id:'otro',name:'Otro asesor'});
+  ledger.groups[1].advisor='otro';ledger.groups[0].open=false;
+  page='grupos';render();requireWorkspace('usuario');`);
+ assert.equal(a.node('work-dialog').open,true);
+ assert.match(a.node('work-form').innerHTML,/Con qué asesor/);
+ assert.doesNotMatch(a.node('main').innerHTML,/Nuevo asesor|Nuevo grupo|Usar grupo/);
+ a.run("renderWorkspaceStep(document.getElementById('work-form'),'group','demo-advisor')");
+ assert.match(a.node('work-form').innerHTML,/Cosoleacaque/);
+ assert.match(a.node('work-form').innerHTML,/Usar grupo|Agregar grupo|Entrar sin grupo/);
+ assert.doesNotMatch(a.node('work-form').innerHTML,/Coatzacoalcos|Minatitlán/);
+ assert.throws(()=>a.run("setWorkspace('demo-advisor',2)"),/ya pertenece a Otro asesor/);
+ assert.throws(()=>a.run("setWorkspace('demo-advisor',1)"),/ya no está disponible/);
+ a.run("setWorkspace('demo-advisor',3);page='nuevaVenta';render()");
+ assert.equal(a.node('work-dialog').open,false);
+ assert.match(a.node('work-context').innerHTML,/Cosoleacaque/);
+ assert.match(a.node('main').innerHTML,/name="group" value="3"/);
+});
+
+test('Entrar sin grupo conserva el asesor y permite consultar cortes',()=>{
+ const a=start();
+ a.run("window.AmorRemote={live:true,admin:false};requireWorkspace('usuario');setWorkspace('demo-advisor');");
+ assert.equal(a.run('activeGroupId'),null);
+ assert.equal(a.run('workAdvisorId'),'demo-advisor');
+ assert.match(a.node('work-context').innerHTML,/Asesor de demostración.*Sin grupo activo/);
+ a.run("requireWorkspace('usuario');page='arqueos';render()");
+ assert.equal(a.node('work-dialog').open,false);
+ assert.match(a.node('main').innerHTML,/Exportar corte/);
+ assert.doesNotMatch(a.node('main').innerHTML,/Cerrar corte/);
+ assert.equal(a.run('canWriteInGroup(1)'),false);
+ a.run("resetWorkspace();requireWorkspace('usuario');");
+ assert.equal(a.node('work-dialog').open,true);
 });

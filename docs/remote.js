@@ -61,8 +61,11 @@
     ledger = next;
     payments = ledger.payments;
     syncCatalogs();
-    if(resetFilters||!ledger.groups.some(g=>g.id===activeGroupId&&g.open)){
-      activeGroupId=ledger.groups.find(g=>g.open)?.id??null;
+    if(resetFilters||!workGroup()){
+      activeGroupId=role==='usuario'?null:ledger.groups.find(g=>g.open)?.id??null;
+    }
+    if(workAdvisorId&&!ledger.advisors.some(a=>a.id===workAdvisorId)){
+      workAdvisorId=null;
     }
     if (resetFilters) {
       query = '';
@@ -84,10 +87,12 @@
     const next = await read(connection);
     if (ticket !== generation || !isCurrent()) return false;
     const firstLiveLoad = client === null;
+    const resetFilters = firstLiveLoad || role !== nextRole;
     if (firstLiveLoad) demonstration = ledger;
+    if (resetFilters) resetWorkspace();
     client = connection;
     role = nextRole;
-    display(next, firstLiveLoad);
+    display(next, resetFilters);
     return true;
   }
 
@@ -99,6 +104,7 @@
     demonstration = null;
     saving = false;
     retryKeys.clear();
+    resetWorkspace();
     if(typeof clearImportPreview==="function")clearImportPreview();
     if(typeof clearAdminUsers==="function")clearAdminUsers();
     if(typeof clearReportFilters==='function')clearReportFilters();
