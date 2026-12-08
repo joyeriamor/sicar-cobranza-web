@@ -6,13 +6,14 @@
  const required=(x,label)=>{const v=String(x??'').trim();if(!v)throw new Error(label+' es obligatorio.');return v;};
  const money=x=>R.centavos(x??0)/100;
  const positive=x=>{const n=money(x);if(n<=0)throw new Error('El importe debe ser mayor a cero.');return n;};
- const sum=(list,fn)=>list.reduce((s,x)=>s+R.centavos(fn(x)||0),0)/100;
+ const signedCents=n=>n<0?-R.centavos(-n):R.centavos(n);
+ const sum=(list,fn)=>list.reduce((s,x)=>s+signedCents(fn(x)||0),0)/100;
  function openGroup(s,id){const g=s.groups.find(g=>g.id===Number(id));if(!g)throw new Error('Selecciona un grupo existente.');if(!g.open)throw new Error('El corte está cerrado; no admite modificaciones.');return g;}
  function summary(state,group){
   const s=normalize(state),ops=s.operations.filter(o=>o.group===group),pays=s.payments.filter(p=>p.group===group);
   const cashFromPayments=sum(pays,p=>R.conAbonos.includes(s.operations.find(o=>o.sale===p.sale)?.tipo)?p.amount:0);
   const cashFromOperations=sum(ops,o=>!R.informativos.includes(o.tipo)&&(!R.conAbonos.includes(o.tipo)||!s.payments.some(p=>p.sale===o.sale))?o.pagoCliente:0);
-  const cobros=(R.centavos(cashFromPayments)+R.centavos(cashFromOperations))/100;
+  const cobros=(signedCents(cashFromPayments)+signedCents(cashFromOperations))/100;
   // FrmArqueo, lines 170–296: auxiliary concepts differ from FrmPrincipal.
   let differenceCents=0;
   for(const d of s.differences.filter(d=>d.group===group)){

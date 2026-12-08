@@ -1,0 +1,157 @@
+'use strict';
+(function () {
+  let client = null;
+  let role = null;
+  let demonstration = null;
+  let generation = 0;
+  let saving = false;
+  const retryKeys = new Map();
+
+  function fromServer(rows) {
+    const groups = rows.groups.map(g => ({id:g.id, name:g.nombre, advisor:String(g.id_asesor),
+      open:g.abierto, special:g.comision_especial, date:g.creado_en, closedAt:g.cerrado_en}));
+    const collectionBySale = new Map(rows.collections.map(c => [c.id_venta, c]));
+    const collectionById = new Map(rows.collections.map(c => [c.id, c]));
+    const differenceById = new Map(rows.differences.map(d => [d.id, d]));
+    const saleById = new Map(rows.sales.map(v => [v.id, v]));
+    const expensesByClose = new Map();
+    for (const expense of rows.expenses) {
+      if (!expensesByClose.has(expense.id_arqueo)) expensesByClose.set(expense.id_arqueo, []);
+      expensesByClose.get(expense.id_arqueo).push({concept:expense.concepto,monto:expense.monto});
+    }
+    return AmorWorkflow.normalize({
+      groups, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre})),
+      sales:rows.sales.map(v => {
+        const c = collectionBySale.get(v.id);
+        const route = c ? groups.findIndex(g => g.id === c.id_grupo)
+          : groups.findIndex(g => g.advisor === String(v.id_asesor) && g.open);
+        return {id:v.id, route, advisor:String(v.id_asesor), date:v.fecha, folio:v.folio, name:v.cliente_nombre, amount:v.monto};
+      }),
+      operations:rows.collections.map(c => {
+        const amount = saleById.get(c.id_venta)?.monto || 0;
+        return {id:c.id, sale:c.id_venta, group:c.id_grupo, revision:c.version, date:c.creado_en,
+          tipo:c.tipo, monto:amount, nota:c.nota_credito, montoBase:c.monto_base, montoNeto:c.monto_neto,
+          pagoCliente:c.pago_cliente, saldo:c.saldo ?? Math.max(0,c.monto_base-c.pago_cliente-c.ganancia_vendedora-c.ajuste),
+          pase:c.pase_cambio, ajuste:c.ajuste, gananciaVendedora:c.ganancia_vendedora,
+          porcentajeGanancia:c.porcentaje_ganancia, comisionPromotora:c.comision_promotora, notes:c.observaciones,
+          input:{consigna:c.monto_consigna_mixta,especial:c.monto_especial_mixta}};
+      }),
+      payments:rows.payments.map(p => ({id:p.id,sale:p.id_venta,group:p.id_grupo,amount:p.monto,
+        date:p.fecha,method:p.forma_pago,notes:p.observaciones,correction:p.es_correccion})),
+      commissions:rows.commissions.map(c => ({id:String(c.id),group:c.id_grupo,sale:collectionById.get(c.id_cobranza)?.id_venta,
+        name:c.cliente_nombre,folio:differenceById.get(c.id_diferencia)?.folio,amount:c.monto,tipo:c.concepto,
+        paid:c.pagada,selected:c.preseleccionada,paidAt:c.fecha_pago,date:c.fecha_generacion})),
+      differences:rows.differences.map(d => ({id:String(d.id),group:d.id_grupo,date:d.fecha,folio:d.folio,
+        name:d.cliente_nombre,tipo:d.tipo,amount:d.monto_otorgado,paid:d.pago,difference:d.diferencia,notes:d.observaciones,bonus:d.clave_bono})),
+      recoveries:rows.recoveries.map(r => ({id:String(r.id),group:r.id_grupo,date:r.fecha,folio:r.folio,
+        name:r.cliente_nombre,tipo:r.tipo,amount:r.monto_abono,month:r.mes,originGroup:r.grupo_origen})),
+      enrollments:rows.enrollments.map(i => ({id:String(i.id),group:i.id_grupo,date:i.fecha,name:i.cliente_nombre,amount:i.costo})),
+      overdue:rows.overdue.map(c => ({id:String(c.id),group:c.id_grupo,date:c.fecha,folio:c.folio,
+        name:c.cliente_nombre,amount:c.monto,month:c.mes,paid:!!c.fecha_pago,paidAt:c.fecha_pago})),
+      closings:rows.closings.map(a => ({id:String(a.id),group:a.id_grupo,date:a.fecha,report:a.resumen,
+        cash:a.efectivo,deposit:a.deposito,totalGastos:a.total_gastos,totalEntregado:a.total_entregado,
+        esperado:a.importe_corte-a.total_gastos,difference:a.diferencia,expenses:expensesByClose.get(a.id)||[]})),
+      audit:rows.audit.map(a => ({id:a.id,date:a.fecha,group:a.id_grupo,actor:a.id_usuario,action:a.accion,
+        before:a.antes,after:a.despues})),
+      assignments:rows.assignments,bonusPlans:rows.bonusPlans
+    });
+  }
+
+  function display(next, resetFilters = false) {
+    ledger = next;
+    payments = ledger.payments;
+    syncCatalogs();
+    if (resetFilters) {
+      query = '';
+      routeFilter = '';
+      statusFilter = '';
+      cutGroup = ledger.groups[0]?.id;
+    }
+    render();
+  }
+
+  async function read(connection) {
+    const {data, error} = await connection.rpc('sicar_estado');
+    if (error || !data) throw new Error('No se pudo cargar la operación de SICAR Cobranza. Revisa la conexión y vuelve a intentarlo.');
+    return fromServer(data);
+  }
+
+  async function activate(connection, nextRole, isCurrent) {
+    const ticket = generation;
+    const next = await read(connection);
+    if (ticket !== generation || !isCurrent()) return false;
+    const firstLiveLoad = client === null;
+    if (firstLiveLoad) demonstration = ledger;
+    client = connection;
+    role = nextRole;
+    display(next, firstLiveLoad);
+    return true;
+  }
+
+  function leave() {
+    generation++;
+    const previous = demonstration;
+    client = null;
+    role = null;
+    demonstration = null;
+    saving = false;
+    retryKeys.clear();
+    if(typeof clearImportPreview==="function")clearImportPreview();
+    if(typeof clearAdminUsers==="function")clearAdminUsers();
+    document.getElementById('operation-dialog')?.close();
+    if (previous) display(previous, true);
+  }
+
+  async function refresh() {
+    if (!client || saving) return;
+    const ticket = generation;
+    const next = await read(client);
+    if (ticket === generation) display(next);
+  }
+
+  async function command(action, data) {
+    if (!client) throw new Error('Inicia sesión para guardar.');
+    if (saving) throw new Error('Hay otra operación en curso.');
+    const connection = client;
+    const ticket = generation;
+    const signature = JSON.stringify([action,data]);
+    const id = retryKeys.get(signature) || crypto.randomUUID();
+    if (retryKeys.size >= 20) retryKeys.delete(retryKeys.keys().next().value);
+    retryKeys.set(signature,id);
+    saving = true;
+    try {
+      const {data:result,error} = await connection.rpc('sicar_ejecutar',{operacion:id,accion:action,datos:data});
+      if (ticket !== generation) throw new Error('La sesión cambió.');
+      if (error) {
+        if (/^[0-9A-Z]{5}$/.test(error.code || '') && !error.code.startsWith('08')) retryKeys.delete(signature);
+        const message = /^[0-9A-Z]{5}$/.test(error.code || '')
+          ? error.message : 'No se recibió confirmación. Vuelve a enviar los mismos datos para comprobar el guardado.';
+        throw new Error(message);
+      }
+      try {
+        const next = await read(connection);
+        if (ticket !== generation) throw new Error('La sesión cambió.');
+        display(next);
+      } catch {
+        throw new Error('Supabase confirmó el guardado. Reintenta con los mismos datos para actualizar la pantalla.');
+      }
+      retryKeys.delete(signature);
+      return result;
+    } finally {
+      if (ticket === generation) saving = false;
+    }
+  }
+
+  async function users() {
+    const connection = client;
+    const ticket = generation;
+    if (role !== 'admin') throw new Error('Esta consulta requiere acceso de administrador.');
+    const {data,error} = await connection.rpc('sicar_usuarios');
+    if (ticket !== generation) return [];
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  window.AmorRemote = {activate,leave,refresh,command,users,
+    get live(){return client !== null;},get admin(){return role === 'admin';}};
+})();

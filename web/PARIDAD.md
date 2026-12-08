@@ -1,6 +1,12 @@
-# Traslado de SICARCobranza a web — avance del 8 de diciembre de 2026
+# Traslado de SICARCobranza a web — referencia del 8 de diciembre de 2026
 
 Objetivo: conservar las reglas del programa de escritorio y mejorar la organización web. No se requiere importar la base histórica. El código de referencia está en `el proyecto original SICARCobranza`, AssemblyVersion 1.0.26.0; contiene los ajustes V40. La copia de Escritorio es anterior (1.0.10.0).
+
+## Implementación transaccional
+
+El estado inicial y las discrepancias observadas del .exe quedan documentados abajo. La segunda etapa agrega la migración `sicar_operaciones_transaccionales`, que conecta ventas y cobranzas por asesor y corte a Supabase. Incluye abonos, comisiones, correcciones con ajuste y auditoría, operaciones auxiliares, bonos, gasto/arqueo/cierre, perfiles y asignaciones, importación Excel/PDF y reportes filtrables en CSV.
+
+La validación local cubre persistencia y bloqueos con PostgreSQL, además de reglas y casos de importación. La importación PDF usa texto seleccionable y su compatibilidad debe cotejarse con los formatos PDF reales del negocio. El flujo web conserva el bloqueo de cortes cerrados y excluye reinicio, borrados masivos e impresión. Aún corresponde cotejar en Windows las diferencias de redondeo y de autoajuste descritas aquí y validar el recorrido con la primera cuenta operativa.
 
 ## Alcance integrado
 
@@ -25,7 +31,7 @@ La interfaz muestra neto, ganancia, ajuste, pago anterior, abono actual, acumula
 - El autoajuste de Consigna anterior a $1,000 retorna anticipadamente en el escritorio y asigna el pago de manera distinta al flujo normal. La web registra el dinero calculado como un movimiento y conserva explícitamente la base ajustada entre abonos; esta parte necesita cotejo funcional en Windows.
 - El motor permite calcular correcciones reemplazando el total sin sumarlo al anterior, pero la interfaz no habilita correcciones hasta trasladar los permisos, grupos/cortes y auditoría. La modalidad y base del cobro quedan bloqueadas una vez registrado.
 
-## Pendiente para equivalencia completa
+## Pendientes al cierre de la etapa local (registro histórico)
 
 1. Importación de ventas desde Excel/PDF; el alta manual, los asesores y los grupos ya están implementados localmente.
 2. Correcciones de cobros liquidados/pendientes, cambios de modalidad, reconstrucción de historial y permisos administrativos.

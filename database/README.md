@@ -1,21 +1,21 @@
-# Base independiente SICAR COBRANZA
+# Base SICAR COBRANZA
 
-Proyecto verificado: `qdfaspxnhqnccfxtardn`. Este proyecto estaba vacío. Se aplicaron `estructura_inicial_cobranza_web` e `indices_relaciones_cobranza`. No se accedió a datos de los proyectos de otros negocios.
+Proyecto independiente `qdfaspxnhqnccfxtardn`. `schema.sql` describe el esquema inicial y se usa una sola vez al preparar una base nueva. En la base existente debe aplicarse únicamente la migración siguiente que aún no figure en Supabase. El esquema y las migraciones excluyen contraseñas y datos históricos.
 
-`schema.sql` es una instantánea reproducible para una base nueva, no un script para ejecutar otra vez sobre esta base ya creada. No contiene contraseñas ni datos históricos.
+## Datos y permisos
 
-## Estado desplegado
+Las tablas públicas tienen RLS y conservan las escrituras directas revocadas para `anon` y `authenticated`. `sicar_estado` consulta una instantánea de las filas visibles para un perfil activo. Un operador ve sus grupos asignados; también ve ventas pendientes de ese asesor cuando tiene un grupo abierto autorizado. Los asesores y grupos nuevos se dan de alta desde una cuenta administradora.
 
-16 tablas con RLS habilitada: perfiles, asesores, grupos, asignaciones de grupos, ventas, cobranzas, abonos, diferencias, comisiones, recuperaciones, inscripciones, comisiones atrasadas, arqueos, gastos, auditoría y operaciones idempotentes. Los importes usan NUMERIC(18,2). Folio y fecha únicos, comisión única por origen y un solo arqueo por grupo.
+`sicar_ejecutar` valida el rol, grupo, versión del cobro, estado del corte y datos de cada mutación. La función privada serializa las mutaciones y almacena el resultado por UUID para que un reintento no duplique la operación. El movimiento y su registro de auditoría se escriben en la misma transacción. Las correcciones se registran como ajustes firmados en el historial. El cierre conserva sus importes de conciliación.
 
-Lectura autenticada condicionada por perfil activo y grupo asignado, o administrador. Los dos helpers de autorización están en esquema privado con search_path fijo y sin ejecución anónima. No se toma autorización desde metadatos editables por el usuario.
+`sicar_usuarios` devuelve las cuentas confirmadas únicamente a perfiles administradores activos. Un registro por sí mismo carece de acceso de negocio. Para habilitar el primer administrador se verifica el correo confirmado en Auth y se crea su perfil por UUID mediante un operador autorizado de la base. La aplicación pública nunca autoconcede ese rol.
 
-Escrituras directas desde el navegador revocadas. Antes de conectar la UI se requieren RPC transaccionales o Edge Functions que validen entradas, calculen cobros en servidor, bloqueen cortes cerrados, apliquen roles y registren auditoría e idempotencia. No debe concederse INSERT/UPDATE general para eludir ese trabajo.
+## Pruebas
 
-## Comprobaciones ejecutadas en el servidor
+En una base local aislada con los esquemas de Supabase, tras cargar `schema.sql` y la migración, ejecuta:
 
-- 16 tablas, 16 con RLS; 0 tablas legibles por anon; 0 con permisos INSERT/UPDATE/DELETE para authenticated.
-- Transacción de prueba revertida: diferencia 130 − 100 = 30, arqueo 550 − 50 − 400 − 100 = 0, cierre duplicado rechazado, usuario sin sesión ve cero grupos y no puede insertar asesores.
-- Asesor de seguridad sin avisos. Se agregaron los 12 índices faltantes de relaciones detectados por el asesor de rendimiento. Solo quedan avisos informativos de índices aún no utilizados porque no hay tráfico ni datos de negocio.
+```sh
+psql --set=ON_ERROR_STOP=1 --file=database/tests/operaciones.sql "$DATABASE_URL"
+```
 
-La interfaz continúa trabajando localmente. No se crearon usuarios, no se conectó autenticación y no se enviaron los datos demo al servidor. El esquema normalizado no es una copia del registro JSON de localStorage.
+La prueba cubre permisos, deduplicación, abonos, liquidación, comisión, correcciones, bono, cierre e intentos de editar un grupo ya cerrado. Los datos ficticios quedan dentro de una transacción revertida. No uses la base de producción para la fixture.

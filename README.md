@@ -1,26 +1,28 @@
 # AMOR · SICAR Cobranza Web
 
-Interfaz web del sistema SICARCobranza, con lógica trasladada desde el código del programa de escritorio.
+Versión web de SICARCobranza 1.0.26.0. Incluye datos compartidos en Supabase y una demostración local independiente.
 
-- `web/`: interfaz, reglas y pruebas.
-- `database/`: estructura PostgreSQL y estado del backend.
-- `docs/`: sitio estático para GitHub Pages, generado desde una lista explícita de archivos públicos.
+- `web/` contiene la interfaz, el motor de vista previa y las pruebas.
+- `database/schema.sql` contiene el esquema inicial de 16 tablas. Las migraciones posteriores están en `supabase/migrations/`.
+- `docs/` contiene la publicación de GitHub Pages, generada a partir de los archivos públicos de `web/`.
 
-## Revisar la aplicación
+## Operación
 
-La entrada presenta login con Supabase y una vista de prueba sin datos reales. Los temas Claro · Vino, Oscuro y Arena se guardan como preferencia del navegador.
+Registra una cuenta en la web y confirma su correo. Para el primer administrador, un operador autorizado del proyecto de Supabase habilita el perfil de la cuenta confirmada. Desde **Administración**, ese usuario puede habilitar y desactivar perfiles y asignar grupos a operadores.
 
-El acceso autenticado requiere una cuenta de Supabase Auth y un perfil activo asignado por el administrador. Registrarse no concede permisos ni crea un administrador. La clave incluida en config.js es publicable y no permite escribir directamente en las tablas.
+Crea un asesor, abre un grupo e ingresa ventas a mano o con **Importar ventas**. El importador reconoce la primera hoja del Excel `.xlsx` y PDFs SICAR con texto, muestra los renglones omitidos y evita duplicados por fecha y folio. El grupo abierto elegido identifica al asesor de la importación. El primer cobro fija el grupo al que pertenecen el cobro y sus abonos.
 
-Los movimientos de esta versión todavía se guardan en el navegador. La estructura de Supabase ya está creada; faltan las operaciones transaccionales del servidor y su conexión a los formularios. No se debe usar esta versión para cobros reales.
+Supabase recalcula cobros, abonos, comisiones, bonos y cierres al guardar. Solo un administrador puede corregir cobros y el grupo original debe estar abierto. Un ajuste puede ser positivo o negativo y queda identificado en el historial. **Reportes** filtra y descarga CSV de movimientos; **Arqueos** descarga el corte con su conciliación, gastos y movimientos.
 
-## Preparación y comprobaciones
+La web no incluye impresión de tickets. El ZIP de referencia, su C# y sus bases históricas permanecen fuera de los archivos publicados.
+
+## Comprobaciones y publicación
 
 ```sh
 node --test web/tests/*.test.cjs
 python3 scripts/build_site.py
 ```
 
-Publicación en GitHub Pages: rama `main`, carpeta `/docs`. La base SQLite y los datos del programa original están excluidos del repositorio y de la lista de archivos publicados.
+GitHub Pages publica la carpeta `/docs` de `main`. Para probar en otro entorno, aplica primero el esquema inicial y después las migraciones en orden sobre una base Supabase de prueba. Consulta [las notas de la base](database/README.md) y [la referencia de paridad](web/PARIDAD.md).
 
-El SDK de Supabase se carga desde jsDelivr con versión fija `2.120.0`; Google Fonts es opcional. Si no carga el SDK, el login muestra un error y la vista de prueba continúa disponible.
+La demostración y el tema se guardan en el navegador. Los datos de operación se leen de Supabase y no se escriben al almacenamiento de demostración.

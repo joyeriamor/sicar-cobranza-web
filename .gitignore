@@ -19,3 +19,5 @@ __pycache__/
 amor-preview.html
 web/vista-previa.html
 .DS_Store
+
+/supabase/.temp/

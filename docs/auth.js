@@ -8,10 +8,11 @@
  function enter(name,role,demo){
   auth.hidden=true;app.hidden=false;document.getElementById('session-name').textContent=name;document.getElementById('session-role').textContent=demo?'Vista de prueba':role==='admin'?'Administrador':'Usuario';
   document.getElementById('session-avatar').textContent=name.trim().slice(0,2).toUpperCase();
-  document.getElementById('session-banner').textContent=demo?'Vista de prueba · Los movimientos se guardan solo en este navegador.':'Sesión verificada · Los movimientos de esta versión siguen guardándose solo en este navegador.';
+  document.getElementById('session-banner').textContent=demo?'Vista de prueba · Los movimientos se guardan solo en este navegador.':'Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
+  document.getElementById('session-footer').textContent=demo?'Datos de ejemplo':'SICAR Cobranza · Supabase';
  }
  async function authorize(session){
-  const request=++sequence;if(!session?.user){sessionUser=null;showLogin();return;}
+  const request=++sequence;if(!session?.user){sessionUser=null;window.AmorRemote?.leave();showLogin();return;}
   setStatus('Verificando tu acceso…');app.hidden=true;auth.hidden=false;
   try{
    const {data:{user},error:userError}=await client.auth.getUser();
@@ -21,8 +22,10 @@
    if(request!==sequence)return;
    if(error)throw new Error('No se pudo consultar tu acceso. Intenta de nuevo.');
    if(!profile?.activo||!['admin','usuario'].includes(profile.rol))throw new Error('Tu cuenta aún no tiene acceso habilitado. Solicita al administrador la activación.');
+   if(window.AmorRemote && !await window.AmorRemote.activate(client,profile.rol,()=>request===sequence))return;
+   if(request!==sequence)return;
    sessionUser=user;enter(profile.nombre,profile.rol,false);setStatus('');
-  }catch(e){if(request===sequence){sessionUser=null;showLogin();setStatus(e.message,true);}}
+  }catch(e){if(request===sequence){sessionUser=null;window.AmorRemote?.leave();showLogin();setStatus(e.message,true);}}
  }
  form.addEventListener('submit',async event=>{
   event.preventDefault();if(!client){setStatus('No se pudo cargar la conexión. Revisa tu conexión a internet y recarga.',true);return;}
@@ -44,9 +47,9 @@
   }catch(e){setStatus(e.message,true);}finally{submit.disabled=false;}
  });
  document.getElementById('auth-switch').addEventListener('click',()=>{mode=mode==='login'?'register':'login';setStatus('');showLogin();});
- document.getElementById('auth-demo').addEventListener('click',()=>{++sequence;sessionUser=null;enter('Demostración','demo',true);});
+ document.getElementById('auth-demo').addEventListener('click',()=>{++sequence;sessionUser=null;window.AmorRemote?.leave();enter('Demostración','demo',true);});
  document.getElementById('sign-out').addEventListener('click',async()=>{
-  ++sequence;sessionUser=null;showLogin();setStatus('');
+  ++sequence;sessionUser=null;window.AmorRemote?.leave();showLogin();setStatus('');
   if(client){const {error}=await client.auth.signOut({scope:'local'});if(error)setStatus('No se pudo cerrar la sesión guardada. Comprueba la conexión e inténtalo de nuevo.',true);}
  });
  // Optional SDK: demo/theme remain usable if the CDN is unavailable.
@@ -55,7 +58,7 @@
   if(!window.supabase?.createClient||!config?.supabaseKey){setStatus('Conexión no disponible. Puedes revisar la vista de prueba.',true);return;}
   client=window.supabase.createClient(config.supabaseUrl,config.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storage:sessionStorage,storageKey:'amor-sicar-auth'}});
   client.auth.onAuthStateChange((event,session)=>{
-   if(event==='SIGNED_OUT'){++sequence;sessionUser=null;showLogin();}
+   if(event==='SIGNED_OUT'){++sequence;sessionUser=null;window.AmorRemote?.leave();showLogin();}
    else if(['SIGNED_IN','TOKEN_REFRESHED','INITIAL_SESSION'].includes(event))setTimeout(()=>authorize(session),0);
   });
  }

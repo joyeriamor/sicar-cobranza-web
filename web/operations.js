@@ -12,47 +12,64 @@ try{
   }
 }catch{ledgerError='No se pudo leer el registro local. No se sobrescribirán los datos; revisa el almacenamiento del navegador.';}
 function saveLedger(next){
+  if(window.AmorRemote?.live)throw new Error('El registro de producción se guarda en Supabase.');
   if(ledgerError)throw new Error(ledgerError);
   if(localStorage.getItem(ledgerKey)!==ledgerRaw)throw new Error('Los datos cambiaron en otra pestaña. Recarga la página antes de guardar.');
   next={...next,version:2,revision:ledger.revision+1};
   const raw=JSON.stringify(next);localStorage.setItem(ledgerKey,raw);ledger=next;ledgerRaw=raw;
   payments=ledger.payments;
 }
-const operationFor=s=>ledger.operations.find(o=>o.sale===s.id);
+const operationFor=s=>s&&ledger.operations.find(o=>o.sale===s.id);
 function operationDialog(){
   if(document.getElementById('operation-dialog'))return;
-  document.body.insertAdjacentHTML('beforeend',`<dialog id="operation-dialog" class="operation-dialog"><form id="operation-form"><div class="dialog-head"><div><p class="eyebrow">COBRANZA Y DEVOLUCIONES</p><h2>Registrar cobro</h2></div><button type="button" class="icon-button" data-close-operation aria-label="Cerrar">✕</button></div><p class="muted">Prueba local · Reglas del programa de escritorio.</p><label>Venta<select id="op-sale" required></select></label><div class="form-grid"><label>Modalidad<select id="op-type">${AmorRules.tipos.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label><label>Nota de crédito<input id="op-note" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-applied-label">Monto aplicado<input id="op-applied" type="number" min="0" step="0.01" value="0" required></label><label id="op-exchange-label">Pase por cambio<input id="op-exchange" type="number" min="0" step="0.01" value="0" required></label></div><div id="op-mixed" class="form-grid"><label>Total Consigna<input id="op-consigna" type="number" min="0" step="0.01" value="0" required></label><label>Total Especial<input id="op-special" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-payment-label">Abono de hoy<input id="op-payment" type="number" min="0" step="0.01" placeholder="Sugerir liquidación inicial"></label><label>Forma de pago<select id="op-method"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></label></div><label>Observaciones<textarea id="op-notes" maxlength="300"></textarea></label><div id="op-result" aria-live="polite"></div><p id="op-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-close-operation>Cancelar</button><button type="submit" class="button primary" id="op-save">Guardar cobro local</button></div></form></dialog>`);
+  document.body.insertAdjacentHTML('beforeend',`<dialog id="operation-dialog" class="operation-dialog"><form id="operation-form"><div class="dialog-head"><div><p class="eyebrow">COBRANZA Y DEVOLUCIONES</p><h2>Registrar cobro</h2></div><button type="button" class="icon-button" data-close-operation aria-label="Cerrar">✕</button></div><p class="muted" id="op-context"></p><label>Venta<select id="op-sale" required></select></label><label id="op-group-label">Grupo / corte<select id="op-group"></select></label><div class="form-grid"><label>Modalidad<select id="op-type">${AmorRules.tipos.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label><label>Nota de crédito<input id="op-note" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-applied-label">Monto aplicado<input id="op-applied" type="number" min="0" step="0.01" value="0" required></label><label id="op-exchange-label">Pase por cambio<input id="op-exchange" type="number" min="0" step="0.01" value="0" required></label></div><div id="op-mixed" class="form-grid"><label>Total Consigna<input id="op-consigna" type="number" min="0" step="0.01" value="0" required></label><label>Total Especial<input id="op-special" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-payment-label"><span id="op-payment-caption">Abono de hoy</span><input id="op-payment" type="number" min="0" step="0.01" placeholder="Sugerir liquidación inicial"></label><label>Forma de pago<select id="op-method"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></label></div><label>Observaciones<textarea id="op-notes" maxlength="300"></textarea></label><div id="op-result" aria-live="polite"></div><p id="op-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-close-operation>Cancelar</button><button type="button" class="button secondary" id="op-correct" hidden>Modificar cobro</button><button type="submit" class="button primary" id="op-save">Guardar cobro</button></div></form></dialog>`);
   document.getElementById('operation-form').addEventListener('input',previewOperation);
   document.getElementById('op-sale').addEventListener('change',loadOperation);
   document.getElementById('op-type').addEventListener('change',previewOperation);
+  document.getElementById('op-correct').addEventListener('click',()=>loadOperation(true));
   document.querySelectorAll('[data-close-operation]').forEach(b=>b.addEventListener('click',()=>document.getElementById('operation-dialog').close()));
   document.getElementById('operation-form').addEventListener('submit',submitOperation);
 }
-let activeSale,activeOperation;
+let activeSale,activeOperation,correctingOperation=false;
 function openOperation(id){
+  if(!sales.length){toast('Registra o importa una venta antes de capturar un cobro.');return;}
   operationDialog();
   const selected=sales.find(s=>s.id===Number(id))||sales.find(s=>!operationFor(s)||balance(s)>0)||sales[0];
   document.getElementById('operation-form').reset();
   document.getElementById('op-sale').innerHTML=sales.map(s=>`<option value="${s.id}" ${s===selected?'selected':''}>${esc(s.name)} · ${esc(s.folio)} · ${mxn(s.amount)}</option>`).join('');
   loadOperation();document.getElementById('operation-dialog').showModal();
 }
-function loadOperation(){
+function loadOperation(correction=false){
+  correctingOperation=correction===true&&!!window.AmorRemote?.admin;
   activeSale=sales.find(s=>s.id===Number(document.getElementById('op-sale').value));activeOperation=operationFor(activeSale);
   const prior=activeOperation;
+  const remote=window.AmorRemote?.live;
+  const available=ledger.groups.filter(g=>g.advisor===activeSale.advisor&&g.open);
+  const group=prior?ledger.groups.find(g=>g.id===prior.group):null;
+  const options=group?[group]:available;
+  document.getElementById('op-group-label').hidden=!remote;
+  const groupInput=document.getElementById('op-group');
+  groupInput.innerHTML=options.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('');
+  groupInput.disabled=!!prior;
+  document.getElementById('op-correct').hidden=!(remote&&window.AmorRemote.admin&&prior&&group?.open&&!correctingOperation);
+  document.getElementById('op-payment-caption').textContent=correctingOperation?'Total acumulado corregido':'Abono de hoy';
+  document.getElementById('op-context').textContent=correctingOperation?'La corrección conserva el grupo original y registra la diferencia en el historial.':remote?'Cobranza en Supabase.':'Vista de prueba · Guardado local.';
+  document.getElementById('op-save').textContent=correctingOperation?'Guardar corrección':remote?'Guardar cobro':'Guardar cobro de prueba';
   document.getElementById('op-type').value=prior?.tipo||'Consigna';
-  document.getElementById('op-type').disabled=!!prior;
+  document.getElementById('op-type').disabled=!!prior&&!correctingOperation;
   document.getElementById('op-note').value=prior?.nota||0;
   document.getElementById('op-applied').value=prior?.montoBase??activeSale.amount;
   document.getElementById('op-exchange').value=prior?.pase||0;
   document.getElementById('op-consigna').value=prior?.input?.consigna||0;
   document.getElementById('op-special').value=prior?.input?.especial||0;
-  document.getElementById('op-payment').value='';document.getElementById('op-notes').value='';
-  for(const id of ['op-note','op-applied','op-exchange','op-consigna','op-special'])document.getElementById(id).readOnly=!!prior;
+  document.getElementById('op-payment').value=correctingOperation?String(prior.pagoCliente):'';
+  document.getElementById('op-notes').value=correctingOperation?prior.notes:'';
+  for(const id of ['op-note','op-applied','op-exchange','op-consigna','op-special'])document.getElementById(id).readOnly=!!prior&&!correctingOperation;
   previewOperation();
 }
 function operationInput(){
   const val=id=>document.getElementById(id).value;
-  return {monto:activeSale.amount,tipo:val('op-type'),nota:val('op-note'),aplicado:val('op-applied'),pase:val('op-exchange'),consigna:val('op-consigna'),especial:val('op-special'),pago:val('op-payment'),acumulado:activeOperation?.pagoCliente||0,existe:!!activeOperation,netoAjustado:activeOperation?.montoNeto};
+  return {monto:activeSale.amount,tipo:val('op-type'),nota:val('op-note'),aplicado:val('op-applied'),pase:val('op-exchange'),consigna:val('op-consigna'),especial:val('op-special'),pago:val('op-payment'),acumulado:activeOperation?.pagoCliente||0,existe:!!activeOperation&&!correctingOperation,netoAjustado:correctingOperation?undefined:activeOperation?.montoNeto,correccion:correctingOperation};
 }
 function previewOperation(){
   const input=operationInput(),t=input.tipo;
@@ -63,14 +80,18 @@ function previewOperation(){
   document.getElementById('op-note').disabled=['Garantía','PXC','Bono'].includes(t);
   const error=document.getElementById('op-error'),save=document.getElementById('op-save');
   try{
-    if(ledgerError)throw new Error(ledgerError);
+    if(window.AmorRemote?.live){
+      if(!document.getElementById('op-group').value)throw new Error('Selecciona un grupo abierto del asesor.');
+      if(activeOperation&&!ledger.groups.find(g=>g.id===activeOperation.group)?.open)throw new Error('El corte está cerrado.');
+    }else if(ledgerError)throw new Error(ledgerError);
     const r=AmorRules.validarRegistro(input);
-    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente)],['Saldo al guardar',mxn(r.saldo)],['Comisión promotora',mxn(r.comisionPromotora)]].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation?'<p class="muted">La modalidad y su base están fijadas. Las correcciones administrativas se implementarán por separado.</p>':''}`;
+    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente)],['Saldo al guardar',mxn(r.saldo)],['Comisión promotora',mxn(r.comisionPromotora)]].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir datos, si tu cuenta está habilitada.</p>':''}`;
     error.textContent='';save.disabled=false;
   }catch(e){error.textContent=e.message;document.getElementById('op-result').innerHTML='';save.disabled=true;}
 }
 function submitOperation(event){
   event.preventDefault();
+  if(window.AmorRemote?.live)return submitRemoteOperation();
   try{
     AmorWorkflow.openGroup(ledger,activeOperation?.group??activeSale.route+1);
     if(operationFor(activeSale)!==activeOperation)throw new Error('El cobro ya cambió. Cierra y vuelve a abrir la captura.');
@@ -88,10 +109,61 @@ function submitOperation(event){
     saveLedger(next);document.getElementById('operation-dialog').close();render();toast('Cobro guardado en este navegador.');
   }catch(e){document.getElementById('op-error').textContent=e.message;}
 }
+async function submitRemoteOperation(){
+  const save=document.getElementById('op-save');
+  const error=document.getElementById('op-error');
+  if(save.disabled)return;
+  try{
+    const data=operationInput();
+    AmorRules.validarRegistro(data);
+    if(correctingOperation&&!confirm('¿Guardar la corrección? Un cambio de modalidad o un pago corregido a cero puede sustituir la comisión anterior.'))return;
+    save.disabled=true;
+    const result=await window.AmorRemote.command(correctingOperation?'cobro.corregir':'cobro.guardar',{
+      group:Number(document.getElementById('op-group').value),sale:activeSale.id,version:activeOperation?.revision??null,
+      tipo:data.tipo,nota:data.nota,aplicado:data.aplicado,pase:data.pase,consigna:data.consigna,
+      especial:data.especial,pago:data.pago,method:document.getElementById('op-method').value,
+      notes:document.getElementById('op-notes').value.trim()
+    });
+    document.getElementById('operation-dialog').close();
+    toast(result.regalo?'Regalo confirmado sin movimiento financiero.':correctingOperation?'Corrección guardada.':'Cobro guardado en Supabase.');
+  }catch(e){error.textContent=e.message;}
+  finally{save.disabled=false;}
+}
+const bonusTypes=['Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar'];
 function bonosView(){
   const selected=routeFilter===''?0:Number(routeFilter);
-  const docs=ledger.operations.filter(o=>sales.find(s=>s.id===o.sale)?.route===selected).map(o=>{const s=sales.find(s=>s.id===o.sale);return {...o,nombre:s.name,folio:s.folio};});
-  const b=AmorRules.bonos(docs);
-  return head('Bonos por ruta','Una persona cuenta por su documento elegible de mayor importe, sin sumar sus notas.')+`<section class="panel report-card"><label>Ruta<select id="bonus-route">${routeNames.map((r,i)=>`<option value="${i}" ${selected===i?'selected':''}>${esc(r)}</option>`).join('')}</select></label><dl class="calculation">${[['Personas con mínimo $1,000',b.nivel],['Candidatas con mínimo $1,500',b.personasMinimo1500],['Bono de casa objetivo',mxn(b.bonoCasa)],['Bono en efectivo objetivo',mxn(b.bonoEfectivo)]].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><h2>Mejores vendedoras</h2>${b.premios.length?`<div class="table-scroll"><table><thead><tr><th>LUGAR</th><th>VENDEDORA</th><th>DOCUMENTO ELEGIBLE</th><th>PREMIO OBJETIVO</th></tr></thead><tbody>${b.premios.map(p=>`<tr><td>${p.lugar}</td><td>${esc(p.nombre)}</td><td>${mxn(p.monto)}</td><td>${mxn(p.premio)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Aún no se alcanza el nivel o no hay candidatas elegibles.</p>'}<p class="muted">Objetivos calculados con los cobros locales. El registro del bono en Diferencias y su pago todavía están pendientes.</p></section>`;
+  const group=ledger.groups[selected]||ledger.groups[0];
+  if(!group)return head('Bonos','Consulta los objetivos por grupo.')+'<p class="empty">Aún no hay grupos disponibles.</p>';
+  const documents=ledger.operations.filter(o=>o.group===group.id).map(o=>{
+    const sale=sales.find(s=>s.id===o.sale);
+    return {...o,nombre:sale?.name,folio:sale?.folio};
+  });
+  const b=ledger.bonusPlans?.[group.id]||AmorRules.bonos(documents);
+  const register=(key,type,amount,name)=>{
+    const prior=ledger.differences.find(d=>d.group===group.id&&d.tipo===type);
+    if(prior)return `<p>Registrado · ${esc(prior.name)} · ${mxn(prior.amount)} · ${esc(prior.folio)}</p>`;
+    if(!amount||!group.open||!window.AmorRemote?.live)return '';
+    const isCash=key==='efectivo';
+    return `<form data-command="bonus.register"><input type="hidden" name="group" value="${group.id}">
+      <input type="hidden" name="bonus" value="${key}"><input type="hidden" name="expected" value="${amount}">
+      <div class="form-grid">${field('name','Nombre de la ganadora','text',name||'',name?'readonly':'maxlength="200"')}
+      ${isCash?'':field('folio','Folio del documento SICAR','text','','maxlength="80"')+field('documentAmount','Total del documento SICAR','number',amount,'min="0.01" step="0.01"')}</div>
+      <p class="management-error" role="alert"></p><div class="dialog-actions">
+      <button class="button secondary" type="submit">Registrar ${esc(type.toLowerCase())}</button></div></form>`;
+  };
+  return head('Bonos por grupo','Cuenta el documento elegible de mayor importe de cada persona.')
+    +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>
+      <dl class="calculation"><div><dt>Personas con mínimo $1,000</dt><dd>${b.nivel}</dd></div>
+        <div><dt>Candidatas con mínimo $1,500</dt><dd>${b.personasMinimo1500}</dd></div></dl>
+      <h2>Bono de Casa · ${mxn(b.bonoCasa)}</h2>${register('casa','Bono de Casa',b.bonoCasa)}
+      <h2>Bono en Efectivo · ${mxn(b.bonoEfectivo)}</h2>${register('efectivo','Bono en Efectivo',b.bonoEfectivo)}
+      <h2>Mejores vendedoras</h2>
+      ${b.premios.length?b.premios.map(p=>`<section class="settings-row"><div><h3>${p.lugar}. ${esc(p.nombre)} · ${mxn(p.premio)}</h3>
+        <p>Documento elegible ${esc(p.folio)} · ${mxn(p.monto)}</p>
+        ${register('premio-'+p.lugar,bonusTypes[p.lugar-1],p.premio,p.nombre)}</div></section>`).join('')
+        :'<p class="empty">Aún no se autorizan premios en este grupo.</p>'}
+      ${group.open?'':'<p class="muted">El corte está cerrado.</p>'}</section>`;
 }
-document.addEventListener('change',event=>{if(event.target.id==='bonus-route'){routeFilter=event.target.value;render();}});
+document.addEventListener('change',event=>{
+  if(event.target.id==='bonus-route'){routeFilter=event.target.value;render();}
+});

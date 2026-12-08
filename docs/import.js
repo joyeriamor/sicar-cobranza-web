@@ -1,0 +1,233 @@
+'use strict';
+(function (root) {
+  const headers = ['Documento','Fecha','Folio','Cliente','Total'];
+  const skipWords = ['Reporte','Periodo','Documento','Cliente','Total','Generado','Página','Notas',
+    'Crédito','General','Ventas','Todos','Vendedor','Usuario','Estado','Orden','Caja','Detalle','Forma','Pago','SICAR','Pagina'];
+
+  function dateValue(value, date1904 = false) {
+    if (value instanceof Date) return value.toISOString().slice(0,10);
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      if (value < 1 || value > 2950000) throw new Error('Fecha de Excel fuera de rango.');
+      return new Date(Date.UTC(date1904?1904:1899,date1904?0:11,date1904?1:30)+Math.floor(value)*86400000)
+        .toISOString().slice(0,10);
+    }
+    const text = String(value || '').trim().split(/[ T]/)[0];
+    const mexican = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
+    const iso = mexican ? [mexican[3],mexican[2].padStart(2,'0'),mexican[1].padStart(2,'0')].join('-') : text;
+    const date = new Date(iso + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(+date) || date.toISOString().slice(0,10) !== iso) {
+      throw new Error('Fecha inválida.');
+    }
+    return iso;
+  }
+
+  function record(date,folio,name,amount,date1904) {
+    folio = String(folio ?? '').trim();
+    name = String(name ?? '').trim();
+    if (!/^\d{1,10}$/.test(folio) || Number(folio)>2147483647) throw new Error('Folio numérico inválido.');
+    if (name.length < 5 || name.length > 200) throw new Error('Nombre de cliente inválido.');
+    if (name !== 'Público en General' && skipWords.some(word => name.includes(word))) {
+      throw new Error('Renglón de encabezado o resumen.');
+    }
+    const cleaned = String(amount ?? '').replace(/[$,\s]/g,'');
+    if (!/^\d{1,9}(\.\d{1,2})?$/.test(cleaned) || Number(cleaned) <= 0) throw new Error('Importe inválido.');
+    return {date:dateValue(date,date1904),folio,name,amount:Number(cleaned)};
+  }
+
+  function collect(sources, convert) {
+    const rows = [];
+    const issues = [];
+    const seen = new Set();
+    for (const source of sources) {
+      try {
+        const row = convert(source);
+        if (!row) continue;
+        const key = row.date+'|'+row.folio;
+        if (seen.has(key)) throw new Error('Folio y fecha repetidos dentro del archivo.');
+        if (rows.length>=2000) throw new Error('Se alcanzó el máximo de 2,000 ventas por archivo.');
+        seen.add(key);
+        rows.push(row);
+      } catch (error) {
+        issues.push({row:source.label,message:error.message});
+      }
+    }
+    return {rows,issues};
+  }
+
+  function parseExcelRows(rows, date1904 = false) {
+    let columns;
+    const header = rows.slice(0,30).findIndex(row => {
+      if (!row.some(cell => String(cell??'').trim()==='Documento')) return false;
+      columns = headers.map(label => row.findIndex(cell => String(cell??'').toLowerCase().includes(label.toLowerCase())));
+      return columns.every(column => column>=0) && new Set(columns).size===headers.length;
+    });
+    if (header < 0) throw new Error('En la primera hoja deben aparecer Documento, Fecha, Folio, Cliente y Total.');
+    return collect(rows.slice(header+1).map((cells,index)=>({cells,label:'Fila '+(header+index+2)})),({cells})=>{
+      const [type,date,folio,name,amount] = columns.map(column=>cells[column]);
+      if (String(type??'').trim() !== 'Ticket') return null;
+      return record(date,folio,name,amount,date1904);
+    });
+  }
+
+  function parsePdfLines(lines) {
+    return collect(lines.map((text,index)=>({text,label:'Línea '+(index+1)})),({text})=>{
+      if (!/Ticket/i.test(text)) return null;
+      const dateAndFolio = /Ticket\s*(\d{2}\/\d{2}\/\d{4})\s*(\d+)/i.exec(text);
+      if (!dateAndFolio) throw new Error('No se distingue la fecha o el folio del Ticket.');
+      const rest = text.slice(dateAndFolio.index+dateAndFolio[0].length).trim();
+      const total = /(?:\$\s*)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})\s*$/.exec(rest);
+      if (!total) throw new Error('No se distingue el total del Ticket.');
+      const name = rest.slice(0,total.index).replace(/[^\p{L}\p{M}.'’\s-]/gu,'').replace(/\s+/g,' ').trim();
+      return record(dateAndFolio[1],dateAndFolio[2],name,total[1]);
+    });
+  }
+
+  let excelLoading;
+  function loadExcel() {
+    if (root.ExcelJS) return Promise.resolve(root.ExcelJS);
+    if (!excelLoading) {
+      excelLoading = new Promise((resolve,reject)=>{
+        const script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+        script.integrity = 'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz';
+        script.crossOrigin = 'anonymous';
+        script.onload = ()=>root.ExcelJS ? resolve(root.ExcelJS) : reject(new Error('No se pudo inicializar el lector de Excel.'));
+        script.onerror = ()=>reject(new Error('No se pudo descargar el lector de Excel.'));
+        document.head.append(script);
+      }).catch(error=>{excelLoading=undefined;throw error;});
+    }
+    return excelLoading;
+  }
+
+  function linesFromPage(items) {
+    const lines = [];
+    for (const item of items) {
+      if (!item.str || !item.transform) continue;
+      const y = item.transform[5];
+      let line = lines.find(line=>Math.abs(line.y-y)<2);
+      if (!line) {
+        line = {y,items:[]};
+        lines.push(line);
+      }
+      line.items.push(item);
+    }
+    return lines.sort((a,b)=>b.y-a.y).map(line=>line.items.sort((a,b)=>a.transform[4]-b.transform[4]).map(item=>item.str).join(' '));
+  }
+
+  async function read(file) {
+    if (!file || file.size>10*1024*1024) throw new Error('Selecciona un archivo de hasta 10 MB.');
+    const bytes = await file.arrayBuffer();
+    if (/\.xlsx$/i.test(file.name)) {
+      const ExcelJS = await loadExcel();
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(bytes);
+      const sheet = book.worksheets[0];
+      if (!sheet || sheet.rowCount>10000 || sheet.columnCount>128) throw new Error('La primera hoja debe tener hasta 10,000 filas y 128 columnas.');
+      const rows = [];
+      for (let n=1;n<=sheet.rowCount;n++) {
+        const row = sheet.getRow(n);
+        rows.push(Array.from({length:sheet.columnCount},(_,i)=>{
+          const cell = row.getCell(i+1);
+          return cell.value instanceof Date || typeof cell.value==='number' ? cell.value : cell.text;
+        }));
+      }
+      return parseExcelRows(rows,book.properties.date1904);
+    }
+    if (!/\.pdf$/i.test(file.name)) throw new Error('Selecciona un Excel .xlsx o un PDF con texto.');
+    const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/';
+    const pdf = await import(base+'pdf.mjs');
+    pdf.GlobalWorkerOptions.workerSrc = base+'pdf.worker.mjs';
+    const loading = pdf.getDocument({data:bytes,isEvalSupported:false});
+    try {
+      const doc = await loading.promise;
+      if (doc.numPages>150) throw new Error('El PDF debe tener hasta 150 páginas.');
+      const lines = [];
+      for (let page=1;page<=doc.numPages;page++) {
+        const text = await (await doc.getPage(page)).getTextContent();
+        lines.push(...linesFromPage(text.items));
+      }
+      if (!lines.length) throw new Error('El PDF no contiene texto seleccionable.');
+      return parsePdfLines(lines);
+    } finally {await loading.destroy();}
+  }
+  const api = {read,dateValue,parseExcelRows,parsePdfLines,linesFromPage};
+  if (typeof module!=='undefined'&&module.exports) module.exports=api;
+  else root.AmorImport=api;
+})(globalThis);
+
+let importPreview=null;
+let importSession=0;
+function clearImportPreview(){importPreview=null;importSession++;}
+function importView(){
+  if(!ledger.groups.some(g=>g.open))return head('Importar ventas','Selecciona un archivo de SICAR.')+'<p class="empty">Necesitas un grupo abierto para importar ventas.</p>';
+  return head('Importar ventas','Revisa el archivo antes de guardar las ventas. Se reconoce Excel .xlsx y PDF con texto.')
+    +`<section class="panel report-card"><form id="sales-import"><div class="form-grid">${groupSelect()}
+    <label>Archivo de ventas<input type="file" id="sales-file" accept=".xlsx,.pdf" required></label></div>
+    <p id="import-status" role="status"></p><div id="import-preview"></div><div class="dialog-actions">
+    <button class="button secondary" type="button" data-import-preview>Revisar archivo</button>
+    <button class="button primary" type="submit" id="import-save" disabled>Guardar importación</button></div></form></section>`;
+}
+
+function showImportPreview(result){
+  const duplicates = new Set(sales.map(s=>s.date+'|'+s.folio));
+  const rows = result.rows.filter(row=>!duplicates.has(row.date+'|'+row.folio));
+  const existing = result.rows.length-rows.length;
+  importPreview=rows;
+  document.getElementById('import-preview').innerHTML=`<p>${rows.length} listas para guardar · ${existing} duplicadas conocidas · ${result.issues.length} por revisar</p>
+    ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Cliente</th><th>Total</th></tr></thead>
+    <tbody>${rows.slice(0,30).map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.folio)}</td><td>${esc(r.name)}</td><td>${mxn(r.amount)}</td></tr>`).join('')}</tbody></table></div>`:''}
+    ${rows.length>30?'<p>Se muestran las primeras 30 ventas.</p>':''}
+    ${result.issues.length?`<details><summary>Ver renglones omitidos</summary><ul>${result.issues.slice(0,100).map(i=>`<li>${esc(i.row)} · ${esc(i.message)}</li>`).join('')}</ul>${result.issues.length>100?'<p>Se muestran los primeros 100 avisos.</p>':''}</details>`:''}`;
+  document.getElementById('import-save').disabled=!rows.length;
+}
+
+if(typeof document!=='undefined'){
+document.addEventListener('change',event=>{
+  if(event.target.id!=='sales-file')return;
+  clearImportPreview();
+  document.getElementById('import-save').disabled=true;
+  document.getElementById('import-preview').innerHTML='';
+  document.getElementById('import-status').textContent='';
+});
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-import-preview]');
+  if(!button)return;
+  const file=document.getElementById('sales-file').files[0];
+  const status=document.getElementById('import-status');
+  const current=++importSession;
+  button.disabled=true;
+  document.getElementById('import-save').disabled=true;
+  status.textContent='Leyendo archivo…';
+  try{
+    const result=await AmorImport.read(file);
+    if(current!==importSession||!status.isConnected)return;
+    showImportPreview(result);
+    status.textContent=result.rows.length?'Revisa las ventas antes de guardar.':'No se detectaron ventas válidas.';
+  }catch(error){if(current===importSession)status.textContent=error.message;}
+  finally{button.disabled=false;}
+});
+document.addEventListener('submit',async event=>{
+  if(event.target.id!=='sales-import')return;
+  event.preventDefault();
+  const save=document.getElementById('import-save');
+  if(save.disabled||!importPreview?.length)return;
+  const status=document.getElementById('import-status');
+  save.disabled=true;
+  try{
+    const group=Number(new FormData(event.target).get('group'));
+    const rows=importPreview;
+    let result;
+    if(window.AmorRemote?.live)result=await window.AmorRemote.command('sale.import',{group,rows});
+    else{
+      let next=ledger;
+      for(const row of rows)next=AmorWorkflow.apply(next,{id:crypto.randomUUID(),type:'sale.create',data:{...row,group}});
+      saveLedger(next);
+      syncCatalogs();
+      render();
+      result={insertadas:rows.length,duplicadas:0};
+    }
+    clearImportPreview();
+    toast(`${result.insertadas} ventas guardadas · ${result.duplicadas} duplicadas omitidas.`);
+  }catch(error){status.textContent=error.message;save.disabled=false;}
+});
+}
