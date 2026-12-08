@@ -31,17 +31,15 @@
     submit.textContent=setup?'Activar administrador':'Iniciar sesión';
   }
 
-  function enter(name,role,demo){
+  function enter(name,role){
     auth.hidden=true;
     app.hidden=false;
     byId('session-name').textContent=name;
-    byId('session-role').textContent=demo?'Vista de prueba':role==='admin'?'Administrador':'Usuario';
+    byId('session-role').textContent=role==='admin'?'Administrador':'Usuario';
     byId('session-avatar').textContent=name.trim().slice(0,2).toUpperCase();
-    byId('session-banner').textContent=demo
-      ?'Vista de prueba · Los movimientos se guardan solo en este navegador.'
-      :'Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
-    byId('session-sidebar').textContent=demo?'Entorno de demostración':'Operación de SICAR Cobranza';
-    byId('session-footer').textContent=demo?'Datos de ejemplo':'SICAR Cobranza · Supabase';
+    byId('session-banner').textContent='Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
+    byId('session-sidebar').textContent='Operación de SICAR Cobranza';
+    byId('session-footer').textContent='SICAR Cobranza · Supabase';
   }
 
   async function authorize(session){
@@ -63,10 +61,11 @@
       if(request!==sequence)return;
       if(error)throw new Error('No se pudo consultar tu acceso. Intenta de nuevo.');
       if(!profile?.activo||!['admin','usuario'].includes(profile.rol))throw new Error('Tu cuenta no tiene acceso habilitado.');
-      if(window.AmorRemote&&!await window.AmorRemote.activate(client,profile.rol,()=>request===sequence))return;
+      if(!window.AmorRemote)throw new Error('No se cargó la conexión de operación. Recarga la página.');
+      if(!await window.AmorRemote.activate(client,profile.rol,()=>request===sequence))return;
       if(request!==sequence)return;
       sessionUser={id:user.id,username:profile.usuario};
-      enter(profile.nombre,profile.rol,false);
+      enter(profile.nombre,profile.rol);
       setStatus('');
     }catch(error){
       if(request!==sequence)return;
@@ -147,14 +146,6 @@
   });
 
   byId('auth-switch').addEventListener('click',()=>{finishSetup();setStatus('');});
-  byId('auth-demo').addEventListener('click',()=>{
-    ++sequence;
-    sessionUser=null;
-    window.AmorRemote?.leave();
-    byId('auth-password').value='';
-    byId('auth-code').value='';
-    enter('Demostración','demo',true);
-  });
   byId('sign-out').addEventListener('click',async()=>{
     ++sequence;
     sessionUser=null;
@@ -203,7 +194,7 @@
     showLogin();
     const config=window.AMOR_CONFIG;
     if(!window.supabase?.createClient||!config?.supabaseKey){
-      setStatus('Conexión no disponible. Puedes revisar la vista de prueba.',true);
+      setStatus('Conexión no disponible. Recarga la página para volver a intentarlo.',true);
       return;
     }
     client=window.supabase.createClient(config.supabaseUrl,config.supabaseKey,{
@@ -214,5 +205,5 @@
       else if(['SIGNED_IN','TOKEN_REFRESHED','INITIAL_SESSION'].includes(event)&&!changingPassword)setTimeout(()=>authorize(session),0);
     });
   }
-  initialize().catch(()=>setStatus('No se pudo iniciar la conexión. Puedes revisar la vista de prueba.',true));
+  initialize().catch(()=>setStatus('No se pudo iniciar la conexión. Recarga la página para volver a intentarlo.',true));
 })();

@@ -1,6 +1,6 @@
 # AMOR · SICAR Cobranza Web
 
-Versión web de SICARCobranza 1.0.26.0. Incluye datos compartidos en Supabase y una demostración local independiente.
+Versión web de SICARCobranza 1.0.26.0. La operación compartida en Supabase requiere una sesión autorizada.
 
 - `web/` contiene la interfaz, el motor de vista previa y las pruebas.
 - `database/schema.sql` contiene el esquema inicial de 16 tablas. Las migraciones posteriores están en `supabase/migrations/`.
@@ -25,4 +25,4 @@ python3 scripts/build_site.py
 
 GitHub Pages publica la carpeta `/docs` de `main`. Para probar en otro entorno, aplica primero el esquema inicial y después las migraciones en orden sobre una base Supabase de prueba. Consulta [las notas de la base](database/README.md) y [la referencia de paridad](web/PARIDAD.md).
 
-La demostración y el tema se guardan en el navegador. Los datos de operación se leen de Supabase y no se escriben al almacenamiento de demostración.
+Las preferencias del tema se guardan en el navegador. Los datos de operación se leen de Supabase.

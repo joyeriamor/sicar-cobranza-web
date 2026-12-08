@@ -38,3 +38,13 @@ test('Contado no ingresa en historial de abonos ni genera comisión',()=>{const 
 test('Doble envío del formulario no duplica el cobro',()=>{const a=start();capture(a,1,'Especial','500');a.run('submitOperation({preventDefault(){}})');assert.equal(a.run('ledger.payments.length'),1);assert.match(a.node('op-error').textContent,/ya cambió/);});
 test('Cierre bloquea cobros existentes y nuevos en el grupo real',()=>{const a=start();capture(a,1,'Especial','500');a.run("commitCommand('group.close',{group:1,cash:500,deposit:0})");capture(a,1,'Especial','700');assert.match(a.node('op-error').textContent,/cerrado/);assert.equal(a.run('ledger.payments.length'),1);assert.equal(a.run('ledger.closings.length'),1);});
 test('Alta de grupo, venta y auxiliares persiste al recargar y renderiza',()=>{const a=start();a.run("commitCommand('group.create',{name:'Ruta Nueva',advisor:'demo-advisor'})");a.run("commitCommand('sale.create',{group:11,name:'Cliente Nuevo',folio:'NUEVO',date:'2026-12-08',amount:1000})");a.run("commitCommand('enrollment.create',{group:11,name:'Cliente Nuevo',amount:100})");const b=start(a.storage);assert.equal(b.run('routeNames[10]'),'Ruta Nueva');assert.equal(b.run('sales.at(-1).name'),'Cliente Nuevo');assert.equal(b.run('AmorWorkflow.summary(ledger,11).total'),100);b.run("cutGroup=11;page='arqueos';render()");assert.match(b.node('main').innerHTML,/Ruta Nueva/);});
+
+test('El alta de grupo solo presenta nombre y asesor',()=>{
+ const a=start();
+ a.run("page='grupos';render()");
+ assert.match(a.node('main').innerHTML,/Nombre del grupo/);
+ assert.match(a.node('main').innerHTML,/name="advisor"/);
+ assert.doesNotMatch(a.node('main').innerHTML,/Comisión especial|name="special"/);
+ a.run("commitCommand('group.create',{name:'Grupo nuevo',advisor:'demo-advisor'})");
+ assert.equal(a.run('ledger.groups.at(-1).special'),false);
+});

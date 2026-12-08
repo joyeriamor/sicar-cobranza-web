@@ -31,7 +31,13 @@ test('Sin sesión se muestra login y se oculta aplicación',()=>{const a=authHar
 test('Login válido verifica usuario y perfil activo',async()=>{const a=authHarness();a.node('auth-user').value='ANA';a.node('auth-password').value='Secret-input';await a.submit();assert.equal(a.signIns,1);assert.equal(a.logins[0].email,'ana@cuentas-sicar.invalid');assert.equal(a.reads,1);assert.equal(a.node('application').hidden,false);assert.equal(a.node('session-name').textContent,'Ana');assert.equal(a.node('auth-password').value,'');assert.equal(a.store.size,0);});
 test('Credenciales inválidas no abren aplicación',async()=>{const a=authHarness({invalid:true});a.node('auth-password').value='invalid';await a.submit();assert.equal(a.node('application').hidden,true);assert.equal(a.reads,0);assert.equal(a.node('auth-password').value,'');assert.match(a.node('auth-status').textContent,/No se pudo iniciar/);});
 for(const profile of [null,{nombre:'Ana',rol:'admin',activo:false},{nombre:'Ana',rol:'otro',activo:true}])test('Cuenta sin permiso activo no entra: '+JSON.stringify(profile),async()=>{const a=authHarness({profile});await a.submit();assert.equal(a.node('application').hidden,true);assert.match(a.node('auth-status').textContent,/no tiene acceso/);});
-test('Demo disponible sin SDK, sin consultas a datos reales',()=>{const a=authHarness({offline:true});a.node('auth-demo').handlers.click();assert.equal(a.node('application').hidden,false);assert.equal(a.reads,0);assert.match(a.node('session-banner').textContent,/Vista de prueba/);});
+test('Sin Supabase se mantiene cerrado el acceso y no se ofrece demostración',()=>{
+ const a=authHarness({offline:true});
+ assert.equal(a.node('application').hidden,true);
+ assert.equal(a.node('auth-demo').handlers.click,undefined);
+ assert.doesNotMatch(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),/id="auth-demo"/);
+ assert.match(a.node('auth-status').textContent,/Conexión no disponible/);
+});
 test('Salir oculta aplicación y borra contraseña del formulario',async()=>{const a=authHarness();await a.submit();await a.node('sign-out').handlers.click();assert.equal(a.node('application').hidden,true);assert.equal(a.node('auth-password').value,'');});
 test('La página normal no permite autorregistro',()=>{
  const a=authHarness();
@@ -73,12 +79,10 @@ test('Una cuenta cambia únicamente su contraseña tras comprobar la actual',asy
  assert.equal(a.passwords[0].current_password,'old-pass');
  assert.match(feedback.textContent,/Contraseña actualizada/);
 });
-test('La sesión operativa se distingue de la demostración en el menú',async()=>{
+test('La sesión operativa se identifica en el menú',async()=>{
  const a=authHarness();
  await a.submit();
  assert.equal(a.node('session-sidebar').textContent,'Operación de SICAR Cobranza');
- a.node('auth-demo').handlers.click();
- assert.equal(a.node('session-sidebar').textContent,'Entorno de demostración');
 });
 
 test('Activación rechaza una contraseña de siete caracteres antes de enviarla',async()=>{
