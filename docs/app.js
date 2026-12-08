@@ -38,7 +38,15 @@ function reports(){if(liveMode())return detailedReportsView();return head('Repor
 function settings(){
  const text=liveMode()?'Sesión en SICAR Cobranza.':'Los movimientos de prueba se guardan en este navegador.';
  const action=liveMode()?button('Actualizar datos','refresh','secondary'):button('Restablecer demo','reset','secondary');
- return head('Configuración',text,action);
+ const account=liveMode()?`<section class="panel report-card"><h2>Mi contraseña</h2>
+  <form id="change-password"><div class="form-grid">
+    ${field('current','Contraseña actual','password','','autocomplete="current-password"')}
+    ${field('newPassword','Contraseña nueva','password','','minlength="12" autocomplete="new-password"')}
+    ${field('confirm','Repite la contraseña nueva','password','','minlength="12" autocomplete="new-password"')}
+  </div><p role="status" class="management-error"></p><div class="dialog-actions">
+    <button type="submit" class="button primary">Cambiar mi contraseña</button>
+  </div></form></section>`:'';
+ return head('Configuración',text,action)+account;
 }
 function availableSection(key){return !!sections[key]&&(key!=='usuarios'||window.AmorRemote?.admin);}
 function render(){

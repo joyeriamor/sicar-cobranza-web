@@ -1,6 +1,6 @@
 # Base SICAR COBRANZA
 
-Proyecto independiente `qdfaspxnhqnccfxtardn`. `schema.sql` describe el esquema inicial y se usa una sola vez al preparar una base nueva. En la base existente debe aplicarse únicamente la migración siguiente que aún no figure en Supabase. El esquema y las migraciones excluyen contraseñas y datos históricos.
+Proyecto independiente `qdfaspxnhqnccfxtardn`. `schema.sql` describe el esquema inicial y se usa una sola vez al preparar una base nueva. En la base existente debe aplicarse únicamente la migración siguiente que aún no figure en Supabase. El esquema y las migraciones excluyen contraseñas y datos históricos. Despliega la función `supabase/functions/sicar-cuentas/index.ts` junto con la migración de cuentas internas; contiene autenticación propia para permitir la activación inicial.
 
 ## Datos y permisos
 
@@ -8,14 +8,21 @@ Las tablas públicas tienen RLS y conservan las escrituras directas revocadas pa
 
 `sicar_ejecutar` valida el rol, grupo, versión del cobro, estado del corte y datos de cada mutación. La función privada serializa las mutaciones y almacena el resultado por UUID para que un reintento no duplique la operación. El movimiento y su registro de auditoría se escriben en la misma transacción. Las correcciones se registran como ajustes firmados en el historial. El cierre conserva sus importes de conciliación.
 
-`sicar_usuarios` devuelve las cuentas confirmadas únicamente a perfiles administradores activos. Un registro por sí mismo carece de acceso de negocio. Para habilitar el primer administrador se verifica el correo confirmado en Auth y se crea su perfil por UUID mediante un operador autorizado de la base. La aplicación pública nunca autoconcede ese rol.
+El alta de cuentas internas se realiza mediante la función de Supabase `sicar-cuentas`. Verifica al administrador activo y usa un identificador reservado de Auth, sin enviar correos. El trigger diferido crea el perfil y su auditoría en la misma transacción que la cuenta y bloquea el autorregistro. Un usuario puede actualizar su propia contraseña. El nombre interno, rol, estado y asignaciones se administran aparte.
+
+El arranque del primer administrador requiere un código aleatorio de un solo uso cuya huella SHA-256 y vencimiento se guardan en `app_private.sicar_instalacion`. Un operador autorizado entrega el código por un canal privado; el administrador elige su usuario y contraseña directamente en la web. La transacción consume el código y deja auditoría.
 
 ## Pruebas
 
-En una base local aislada con los esquemas de Supabase, tras cargar `schema.sql` y la migración, ejecuta:
+En bases locales aisladas, ejecuta `operaciones.sql` tras la primera migración de transacciones y `cuentas.sql` tras las dos migraciones. Para comprobar la función de cuentas usa Node.js 24 o compatible:
 
 ```sh
 psql --set=ON_ERROR_STOP=1 --file=database/tests/operaciones.sql "$DATABASE_URL"
 ```
 
 La prueba cubre permisos, deduplicación, abonos, liquidación, comisión, correcciones, bono, cierre e intentos de editar un grupo ya cerrado. Los datos ficticios quedan dentro de una transacción revertida. No uses la base de producción para la fixture.
+
+```sh
+psql --set=ON_ERROR_STOP=1 --file=database/tests/cuentas.sql "$DATABASE_URL"
+node --test database/tests/edge-cuentas.test.cjs
+```

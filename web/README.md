@@ -1,6 +1,6 @@
 # SICAR Cobranza · Interfaz web
 
-Activa **Vista de prueba** para explorar ventas ficticias y movimientos locales. En una sesión con perfil activo, la web usa exclusivamente los registros autorizados en Supabase. Las preferencias de apariencia siguen siendo locales a cada navegador.
+Activa **Vista de prueba** para explorar ventas ficticias y movimientos locales. El primer administrador se activa con un código de un solo uso y da de alta usuarios internos con privilegios y grupos. Con un perfil activo, la web usa exclusivamente los registros autorizados en Supabase. Las preferencias de apariencia siguen siendo locales a cada navegador.
 
 ## Construcción
 

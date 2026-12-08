@@ -1,80 +1,218 @@
 'use strict';
 (function(){
- let client=null,mode='login',sequence=0,sessionUser=null;
- const auth=document.getElementById('auth-screen'),app=document.getElementById('application');
- const status=document.getElementById('auth-status'),form=document.getElementById('auth-form'),submit=document.getElementById('auth-submit');
- const setStatus=(message,error=false)=>{status.textContent=message;status.dataset.error=String(error);};
- function showLogin(){
-  const registering=mode==='register',password=document.getElementById('auth-password');
-  app.hidden=true;
-  auth.hidden=false;
-  password.value='';
-  password.autocomplete=registering?'new-password':'current-password';
-  password.minLength=registering?12:1;
-  document.getElementById('auth-title').textContent=registering?'Crea tu cuenta de SICAR Cobranza':'Bienvenido a AMOR';
-  document.getElementById('auth-help').textContent=registering
-   ?'Usa una contraseña de al menos 12 caracteres. Confirma el correo para que puedan habilitar tu acceso.'
-   :'Ingresa con tu cuenta para continuar.';
-  submit.textContent=registering?'Crear cuenta':'Iniciar sesión';
-  document.getElementById('auth-switch').textContent=registering?'Ya tengo cuenta':'Crear mi cuenta';
- }
- function enter(name,role,demo){
-  auth.hidden=true;app.hidden=false;document.getElementById('session-name').textContent=name;document.getElementById('session-role').textContent=demo?'Vista de prueba':role==='admin'?'Administrador':'Usuario';
-  document.getElementById('session-avatar').textContent=name.trim().slice(0,2).toUpperCase();
-  document.getElementById('session-banner').textContent=demo?'Vista de prueba · Los movimientos se guardan solo en este navegador.':'Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
-  document.getElementById('session-sidebar').textContent=demo?'Entorno de demostración':'Operación de SICAR Cobranza';
-  document.getElementById('session-footer').textContent=demo?'Datos de ejemplo':'SICAR Cobranza · Supabase';
- }
- async function authorize(session){
-  const request=++sequence;if(!session?.user){sessionUser=null;window.AmorRemote?.leave();showLogin();return;}
-  setStatus('Verificando tu acceso…');app.hidden=true;auth.hidden=false;
-  try{
-   const {data:{user},error:userError}=await client.auth.getUser();
-   if(request!==sequence)return;
-   if(userError||!user)throw new Error('No se pudo verificar la sesión. Inicia sesión de nuevo.');
-   const {data:profile,error}=await client.from('perfiles').select('nombre,rol,activo').eq('id',user.id).maybeSingle();
-   if(request!==sequence)return;
-   if(error)throw new Error('No se pudo consultar tu acceso. Intenta de nuevo.');
-   if(!profile?.activo||!['admin','usuario'].includes(profile.rol))throw new Error('Tu cuenta aún no tiene acceso habilitado. Solicita al administrador la activación.');
-   if(window.AmorRemote && !await window.AmorRemote.activate(client,profile.rol,()=>request===sequence))return;
-   if(request!==sequence)return;
-   sessionUser=user;enter(profile.nombre,profile.rol,false);setStatus('');
-  }catch(e){if(request===sequence){sessionUser=null;window.AmorRemote?.leave();showLogin();setStatus(e.message,true);}}
- }
- form.addEventListener('submit',async event=>{
-  event.preventDefault();if(!client){setStatus('No se pudo cargar la conexión. Revisa tu conexión a internet y recarga.',true);return;}
-  submit.disabled=true;setStatus(mode==='register'?'Creando tu cuenta…':'Comprobando tus datos…');
-  try{
-   const email=document.getElementById('auth-email').value.trim(),password=document.getElementById('auth-password').value;
-   if(mode==='register'){
-    const {data,error}=await client.auth.signUp({email,password});
-    if(error)throw new Error('No se pudo crear la cuenta. Verifica el correo y usa una contraseña de al menos 12 caracteres.');
-    document.getElementById('auth-password').value='';
-    if(data.session)await authorize(data.session);
-    else setStatus('Cuenta solicitada. Revisa tu correo para confirmarla; el administrador deberá habilitar tu acceso.');
-   }else{
-    const {data,error}=await client.auth.signInWithPassword({email,password});
-    document.getElementById('auth-password').value='';
-    if(error)throw new Error('No se pudo iniciar sesión. Revisa tu correo y contraseña.');
-    await authorize(data.session);
-   }
-  }catch(e){setStatus(e.message,true);}finally{submit.disabled=false;}
- });
- document.getElementById('auth-switch').addEventListener('click',()=>{mode=mode==='login'?'register':'login';setStatus('');showLogin();});
- document.getElementById('auth-demo').addEventListener('click',()=>{++sequence;sessionUser=null;window.AmorRemote?.leave();enter('Demostración','demo',true);});
- document.getElementById('sign-out').addEventListener('click',async()=>{
-  ++sequence;sessionUser=null;window.AmorRemote?.leave();showLogin();setStatus('');
-  if(client){const {error}=await client.auth.signOut({scope:'local'});if(error)setStatus('No se pudo cerrar la sesión guardada. Comprueba la conexión e inténtalo de nuevo.',true);}
- });
- // Optional SDK: demo/theme remain usable if the CDN is unavailable.
- async function initialize(){
-  showLogin();const config=window.AMOR_CONFIG;
-  if(!window.supabase?.createClient||!config?.supabaseKey){setStatus('Conexión no disponible. Puedes revisar la vista de prueba.',true);return;}
-  client=window.supabase.createClient(config.supabaseUrl,config.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storage:sessionStorage,storageKey:'amor-sicar-auth'}});
-  client.auth.onAuthStateChange((event,session)=>{
-   if(event==='SIGNED_OUT'){++sequence;sessionUser=null;window.AmorRemote?.leave();showLogin();}
-   else if(['SIGNED_IN','TOKEN_REFRESHED','INITIAL_SESSION'].includes(event))setTimeout(()=>authorize(session),0);
+  const usernamePattern=/^[a-z][a-z0-9._-]{2,31}$/;
+  const byId=id=>document.getElementById(id);
+  const auth=byId('auth-screen'),app=byId('application'),status=byId('auth-status'),form=byId('auth-form'),submit=byId('auth-submit');
+  let client=null,sequence=0,sessionUser=null,changingPassword=false;
+  let mode=window.location?.hash==='#activar'?'setup':'login';
+
+  function setStatus(message,error=false){
+    status.textContent=message;
+    status.dataset.error=String(error);
+  }
+
+  function showLogin(){
+    const setup=mode==='setup',password=byId('auth-password');
+    app.hidden=true;
+    auth.hidden=false;
+    password.value='';
+    password.autocomplete=setup?'new-password':'current-password';
+    password.minLength=setup?12:1;
+    byId('auth-title').textContent=setup?'Activa el primer administrador':'Bienvenido a SICAR Cobranza';
+    byId('auth-help').textContent=setup
+      ?'Elige tu usuario y una contraseña de al menos 12 caracteres. Usa el código de activación de un solo uso.'
+      :'Ingresa con el usuario y la contraseña que te asignó tu administrador.';
+    byId('auth-name-field').hidden=!setup;
+    byId('auth-code-field').hidden=!setup;
+    byId('auth-name').required=setup;
+    byId('auth-code').required=setup;
+    if(!setup)byId('auth-code').value='';
+    byId('auth-switch').hidden=!setup;
+    submit.textContent=setup?'Activar administrador':'Iniciar sesión';
+  }
+
+  function enter(name,role,demo){
+    auth.hidden=true;
+    app.hidden=false;
+    byId('session-name').textContent=name;
+    byId('session-role').textContent=demo?'Vista de prueba':role==='admin'?'Administrador':'Usuario';
+    byId('session-avatar').textContent=name.trim().slice(0,2).toUpperCase();
+    byId('session-banner').textContent=demo
+      ?'Vista de prueba · Los movimientos se guardan solo en este navegador.'
+      :'Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
+    byId('session-sidebar').textContent=demo?'Entorno de demostración':'Operación de SICAR Cobranza';
+    byId('session-footer').textContent=demo?'Datos de ejemplo':'SICAR Cobranza · Supabase';
+  }
+
+  async function authorize(session){
+    const request=++sequence;
+    if(!session?.user){
+      sessionUser=null;
+      window.AmorRemote?.leave();
+      showLogin();
+      return;
+    }
+    setStatus('Verificando tu acceso…');
+    app.hidden=true;
+    auth.hidden=false;
+    try{
+      const {data:{user},error:userError}=await client.auth.getUser();
+      if(request!==sequence)return;
+      if(userError||!user)throw new Error('No se pudo verificar la sesión. Inicia sesión de nuevo.');
+      const {data:profile,error}=await client.from('perfiles').select('nombre,usuario,rol,activo').eq('id',user.id).maybeSingle();
+      if(request!==sequence)return;
+      if(error)throw new Error('No se pudo consultar tu acceso. Intenta de nuevo.');
+      if(!profile?.activo||!['admin','usuario'].includes(profile.rol))throw new Error('Tu cuenta no tiene acceso habilitado.');
+      if(window.AmorRemote&&!await window.AmorRemote.activate(client,profile.rol,()=>request===sequence))return;
+      if(request!==sequence)return;
+      sessionUser={id:user.id,username:profile.usuario};
+      enter(profile.nombre,profile.rol,false);
+      setStatus('');
+    }catch(error){
+      if(request!==sequence)return;
+      sessionUser=null;
+      window.AmorRemote?.leave();
+      showLogin();
+      setStatus(error.message,true);
+    }
+  }
+
+  function usernameOf(value){
+    const username=String(value??'').trim().toLowerCase();
+    if(!usernamePattern.test(username))throw new Error('Escribe un usuario válido, de 3 a 32 caracteres.');
+    return username;
+  }
+  const internalEmail=username=>username+'@cuentas-sicar.invalid';
+
+  function validatePassword(password){
+    if(password.length<12||new TextEncoder().encode(password).length>72){
+      throw new Error('La contraseña nueva debe tener al menos 12 caracteres y hasta 72 bytes.');
+    }
+  }
+
+  async function provision(data,accessToken){
+    const config=window.AMOR_CONFIG;
+    const headers={apikey:config.supabaseKey,'Content-Type':'application/json'};
+    if(accessToken)headers.Authorization='Bearer '+accessToken;
+    let response;
+    try{
+      response=await fetch(config.supabaseUrl+'/functions/v1/sicar-cuentas',{
+        method:'POST',headers,body:JSON.stringify(data),cache:'no-store'
+      });
+    }catch{throw new Error('No se pudo conectar al servicio de cuentas. Intenta de nuevo.');}
+    const result=await response.json().catch(()=>null);
+    if(!response.ok||!result?.username)throw new Error(result?.error||'No se pudo completar el alta.');
+    return result;
+  }
+
+  async function create(data){
+    if(!sessionUser||!window.AmorRemote?.admin)throw new Error('Inicia sesión como administrador.');
+    const username=usernameOf(data.username);
+    validatePassword(data.password);
+    const {data:current}=await client.auth.getSession();
+    if(!current?.session?.access_token)throw new Error('Inicia sesión de nuevo para crear cuentas.');
+    return provision({action:'create',username,name:data.name,password:data.password,role:data.role},current.session.access_token);
+  }
+
+  function finishSetup(){
+    mode='login';
+    if(window.location?.hash==='#activar'&&window.history){
+      window.history.replaceState(null,'',window.location.pathname+window.location.search);
+    }
+    showLogin();
+  }
+
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!client){setStatus('No se pudo cargar la conexión. Revisa internet y recarga la página.',true);return;}
+    submit.disabled=true;
+    setStatus(mode==='setup'?'Activando administrador…':'Comprobando tus datos…');
+    try{
+      const username=usernameOf(byId('auth-user').value);
+      const password=byId('auth-password').value;
+      if(mode==='setup'){
+        validatePassword(password);
+        await provision({action:'bootstrap',username,name:byId('auth-name').value.trim(),password,code:byId('auth-code').value.trim()});
+        finishSetup();
+        byId('auth-user').value=username;
+        setStatus('Administrador activado. Ahora inicia sesión con tu usuario y contraseña.');
+      }else{
+        const {data,error}=await client.auth.signInWithPassword({email:internalEmail(username),password});
+        byId('auth-password').value='';
+        if(error)throw new Error('No se pudo iniciar sesión. Revisa tu usuario y contraseña.');
+        await authorize(data.session);
+      }
+    }catch(error){setStatus(error.message,true);}
+    finally{submit.disabled=false;}
   });
- }
- initialize().catch(()=>setStatus('No se pudo iniciar la conexión. Puedes revisar la vista de prueba.',true));
+
+  byId('auth-switch').addEventListener('click',()=>{finishSetup();setStatus('');});
+  byId('auth-demo').addEventListener('click',()=>{
+    ++sequence;
+    sessionUser=null;
+    window.AmorRemote?.leave();
+    byId('auth-password').value='';
+    byId('auth-code').value='';
+    enter('Demostración','demo',true);
+  });
+  byId('sign-out').addEventListener('click',async()=>{
+    ++sequence;
+    sessionUser=null;
+    window.AmorRemote?.leave();
+    showLogin();
+    setStatus('');
+    if(client){
+      const {error}=await client.auth.signOut({scope:'local'});
+      if(error)setStatus('No se pudo cerrar la sesión guardada. Intenta de nuevo.',true);
+    }
+  });
+
+  document.addEventListener('submit',async event=>{
+    if(event.target.id!=='change-password')return;
+    event.preventDefault();
+    if(changingPassword)return;
+    const passwordForm=event.target;
+    const feedback=passwordForm.querySelector('[role="status"]');
+    const button=passwordForm.querySelector('button');
+    const values=new FormData(passwordForm);
+    const oldPassword=String(values.get('current')||'');
+    const newPassword=String(values.get('newPassword')||'');
+    const currentUser=sessionUser;
+    const request=sequence;
+    try{
+      if(!currentUser?.username||!window.AmorRemote?.live)throw new Error('Inicia sesión para cambiar tu contraseña.');
+      validatePassword(newPassword);
+      if(newPassword!==values.get('confirm'))throw new Error('Las contraseñas nuevas no coinciden.');
+      if(newPassword===oldPassword)throw new Error('Elige una contraseña distinta de la actual.');
+      changingPassword=true;
+      button.disabled=true;
+      feedback.textContent='Verificando la contraseña actual…';
+      const checked=await client.auth.signInWithPassword({email:internalEmail(currentUser.username),password:oldPassword});
+      if(checked.error||checked.data?.user?.id!==currentUser.id)throw new Error('La contraseña actual no es correcta.');
+      if(request!==sequence)throw new Error('La sesión cambió. Vuelve a iniciar sesión.');
+      const {error}=await client.auth.updateUser({password:newPassword,current_password:oldPassword});
+      if(error)throw new Error('No se pudo cambiar la contraseña. Inicia sesión de nuevo y vuelve a intentarlo.');
+      passwordForm.reset();
+      feedback.textContent='Contraseña actualizada.';
+    }catch(error){feedback.textContent=error.message;}
+    finally{changingPassword=false;button.disabled=false;}
+  });
+
+  window.AmorAccounts={create};
+  async function initialize(){
+    showLogin();
+    const config=window.AMOR_CONFIG;
+    if(!window.supabase?.createClient||!config?.supabaseKey){
+      setStatus('Conexión no disponible. Puedes revisar la vista de prueba.',true);
+      return;
+    }
+    client=window.supabase.createClient(config.supabaseUrl,config.supabaseKey,{
+      auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storage:sessionStorage,storageKey:'amor-sicar-auth'}
+    });
+    client.auth.onAuthStateChange((event,session)=>{
+      if(event==='SIGNED_OUT'){++sequence;sessionUser=null;window.AmorRemote?.leave();showLogin();}
+      else if(['SIGNED_IN','TOKEN_REFRESHED','INITIAL_SESSION'].includes(event)&&!changingPassword)setTimeout(()=>authorize(session),0);
+    });
+  }
+  initialize().catch(()=>setStatus('No se pudo iniciar la conexión. Puedes revisar la vista de prueba.',true));
 })();

@@ -126,7 +126,10 @@
     retryKeys.set(signature,id);
     saving = true;
     try {
-      const {data:result,error} = await connection.rpc('sicar_ejecutar',{operacion:id,accion:action,datos:data});
+      const request=action==='profile.set'
+        ?connection.rpc('sicar_editar_perfil',{operacion:id,usuario_id:data.user,nombre:data.name,rol:data.role,activo:data.active==='true'})
+        :connection.rpc('sicar_ejecutar',{operacion:id,accion:action,datos:data});
+      const {data:result,error}=await request;
       if (ticket !== generation) throw new Error('La sesión cambió.');
       if (error) {
         if (/^[0-9A-Z]{5}$/.test(error.code || '') && !error.code.startsWith('08')) retryKeys.delete(signature);
@@ -152,7 +155,7 @@
     const connection = client;
     const ticket = generation;
     if (role !== 'admin') throw new Error('Esta consulta requiere acceso de administrador.');
-    const {data,error} = await connection.rpc('sicar_usuarios');
+    const {data,error} = await connection.from('perfiles').select('id,usuario,nombre,rol,activo').order('usuario');
     if (ticket !== generation) return [];
     if (error) throw new Error(error.message);
     return data;
