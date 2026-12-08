@@ -17,10 +17,10 @@
     auth.hidden=false;
     password.value='';
     password.autocomplete=setup?'new-password':'current-password';
-    password.minLength=setup?12:1;
+    password.minLength=setup?8:1;
     byId('auth-title').textContent=setup?'Activa el primer administrador':'Bienvenido a SICAR Cobranza';
     byId('auth-help').textContent=setup
-      ?'Elige tu usuario y una contraseña de al menos 12 caracteres. Usa el código de activación de un solo uso.'
+      ?'Elige tu usuario y una contraseña de al menos 8 caracteres. Usa el código de activación de un solo uso.'
       :'Ingresa con el usuario y la contraseña que te asignó tu administrador.';
     byId('auth-name-field').hidden=!setup;
     byId('auth-code-field').hidden=!setup;
@@ -85,8 +85,8 @@
   const internalEmail=username=>username+'@cuentas-sicar.invalid';
 
   function validatePassword(password){
-    if(password.length<12||new TextEncoder().encode(password).length>72){
-      throw new Error('La contraseña nueva debe tener al menos 12 caracteres y hasta 72 bytes.');
+    if(password.length<8||new TextEncoder().encode(password).length>72){
+      throw new Error('La contraseña nueva debe tener al menos 8 caracteres y hasta 72 bytes.');
     }
   }
 

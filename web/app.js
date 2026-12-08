@@ -41,8 +41,8 @@ function settings(){
  const account=liveMode()?`<section class="panel report-card"><h2>Mi contraseña</h2>
   <form id="change-password"><div class="form-grid">
     ${field('current','Contraseña actual','password','','autocomplete="current-password"')}
-    ${field('newPassword','Contraseña nueva','password','','minlength="12" autocomplete="new-password"')}
-    ${field('confirm','Repite la contraseña nueva','password','','minlength="12" autocomplete="new-password"')}
+    ${field('newPassword','Contraseña nueva','password','','minlength="8" autocomplete="new-password"')}
+    ${field('confirm','Repite la contraseña nueva','password','','minlength="8" autocomplete="new-password"')}
   </div><p role="status" class="management-error"></p><div class="dialog-actions">
     <button type="submit" class="button primary">Cambiar mi contraseña</button>
   </div></form></section>`:'';

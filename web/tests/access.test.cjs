@@ -46,9 +46,10 @@ test('Tema guarda preferencia, sincroniza selectores y rechaza valores ajenos',(
 test('El código activa al primer administrador sin correo y todavía exige iniciar sesión',async()=>{
  const a=authHarness({setup:true});
  assert.equal(a.node('auth-code-field').hidden,false);
+ assert.equal(a.node('auth-password').minLength,8);
  a.node('auth-code').value='b'.repeat(48);
  a.node('auth-name').value='Ana Admin';
- a.node('auth-password').value='test-only-12345';
+ a.node('auth-password').value='C0bre!82';
  await a.submit();
  assert.equal(a.requests[0].body.action,'bootstrap');
  assert.equal(a.requests[0].body.username,'ana');
@@ -59,16 +60,16 @@ test('El código activa al primer administrador sin correo y todavía exige inic
 });
 test('El alta administrativa envía el rol y un token de sesión, sin registro público',async()=>{
  const a=authHarness();await a.submit();
- await a.create({username:'operadora',name:'Operadora',password:'test-only-12345',role:'usuario'});
+ await a.create({username:'operadora',name:'Operadora',password:'C0bre!82',role:'usuario'});
  assert.equal(a.requests[0].headers.Authorization,'Bearer verified-token');
  assert.equal(a.requests[0].body.role,'usuario');
  assert.equal(a.requests[0].body.action,'create');
 });
 test('Una cuenta cambia únicamente su contraseña tras comprobar la actual',async()=>{
  const a=authHarness();await a.submit();
- const feedback=await a.passwordChange({current:'old-pass',newPassword:'new-password-123',confirm:'new-password-123'});
+ const feedback=await a.passwordChange({current:'old-pass',newPassword:'C0bre!82',confirm:'C0bre!82'});
  assert.equal(a.logins.at(-1).password,'old-pass');
- assert.equal(a.passwords[0].password,'new-password-123');
+ assert.equal(a.passwords[0].password,'C0bre!82');
  assert.equal(a.passwords[0].current_password,'old-pass');
  assert.match(feedback.textContent,/Contraseña actualizada/);
 });
@@ -78,4 +79,12 @@ test('La sesión operativa se distingue de la demostración en el menú',async()
  assert.equal(a.node('session-sidebar').textContent,'Operación de SICAR Cobranza');
  a.node('auth-demo').handlers.click();
  assert.equal(a.node('session-sidebar').textContent,'Entorno de demostración');
+});
+
+test('Activación rechaza una contraseña de siete caracteres antes de enviarla',async()=>{
+ const a=authHarness({setup:true});
+ a.node('auth-password').value='C0bre!8';
+ await a.submit();
+ assert.equal(a.requests.length,0);
+ assert.match(a.node('auth-status').textContent,/al menos 8 caracteres/);
 });

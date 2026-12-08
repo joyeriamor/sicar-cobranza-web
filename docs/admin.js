@@ -20,7 +20,7 @@ function usersView(){
     <form id="account-create"><div class="form-grid">
       ${field('username','Usuario','text','','maxlength="32" autocapitalize="none" autocomplete="off"')}
       ${field('name','Nombre para mostrar','text','','maxlength="100"')}
-      ${field('password','Contraseña inicial','password','','minlength="12" maxlength="72" autocomplete="new-password"')}
+      ${field('password','Contraseña inicial','password','','minlength="8" maxlength="72" autocomplete="new-password"')}
       ${roleChoices('usuario')}
     </div><p role="status" class="management-error"></p><div class="dialog-actions">
       <button class="button primary" type="submit">Crear usuario</button>

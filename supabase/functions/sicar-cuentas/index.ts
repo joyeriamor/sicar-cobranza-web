@@ -68,8 +68,8 @@ Deno.serve(async request => {
   const password = typeof data.password === "string" ? data.password : "";
   const passwordBytes = new TextEncoder().encode(password).length;
   if (!usernamePattern.test(username) || name.length < 1 || name.length > 100
-      || password.length < 12 || passwordBytes > 72) {
-    return reply({error:"Revisa el nombre, el usuario y la contraseña (12 caracteres, hasta 72 bytes)."},400);
+      || password.length < 8 || passwordBytes > 72) {
+    return reply({error:"Revisa el nombre, el usuario y la contraseña (mínimo 8 caracteres y máximo 72 bytes)."},400);
   }
 
   try {

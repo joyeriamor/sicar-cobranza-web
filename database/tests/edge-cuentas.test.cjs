@@ -9,7 +9,7 @@ const domain='https://example.supabase.co';
 const origin='https://joyeriamor.github.io';
 const token='session-token';
 const actor='a0000000-0000-4000-8000-000000000001';
-const seed={username:'OPERADORA',name:'Operadora',password:'secret-test-123',role:'usuario'};
+const seed={username:'OPERADORA',name:'Operadora',password:'C0bre!82',role:'usuario'};
 const json=(value,status=200)=>Response.json(value,{status});
 const post=(data,bearer,source=origin)=>handler(new Request(domain+'/functions/v1/sicar-cuentas',{
  method:'POST',headers:{Origin:source,'Content-Type':'application/json',...(bearer?{Authorization:'Bearer '+bearer}:{})},
@@ -77,4 +77,11 @@ test('El arranque exige un código válido y guarda solo su huella',async()=>{
  allowed=true;
  assert.equal((await post(data)).status,201);
  assert.equal(created,true);
+});
+
+test('El servicio rechaza una contraseña de siete caracteres',async()=>{
+ globalThis.fetch=async()=>assert.fail('La solicitud no debe alcanzar Auth');
+ const response=await post({...seed,action:'create',password:'C0bre!8'},token);
+ assert.equal(response.status,400);
+ assert.match((await response.json()).error,/mínimo 8 caracteres/);
 });
