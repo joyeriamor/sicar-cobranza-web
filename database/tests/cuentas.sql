@@ -21,6 +21,9 @@ begin
   request := jsonb_build_object('sicar_administrada','v1','sicar_usuario','ana','sicar_nombre','Primera administradora',
     'sicar_rol','admin','sicar_codigo_sha256',repeat('a',64));
   update auth.users set raw_app_meta_data=request where id=first_admin;
+  -- Auth confirms the identity after setting app_metadata, before the deferred trigger.
+  update auth.users set raw_user_meta_data='{"email_verified":true}',email_confirmed_at=now()
+    where id=first_admin;
   set constraints all immediate;
   if not exists(select 1 from public.perfiles where id=first_admin and usuario='ana' and rol='admin' and activo)
      or public.sicar_codigo_activo(repeat('a',64))
@@ -42,6 +45,8 @@ begin
     'sicar_rol','usuario','sicar_actor',first_admin);
   insert into auth.users(id,email,email_confirmed_at) values (worker,'operadora@cuentas-sicar.invalid',now());
   update auth.users set raw_app_meta_data=request where id=worker;
+  update auth.users set raw_user_meta_data='{"email_verified":true}',email_confirmed_at=now()
+    where id=worker;
   set constraints all immediate;
   if not exists(select 1 from public.perfiles where id=worker and usuario='operadora' and rol='usuario')
      or not exists(select 1 from public.auditoria where id_usuario=first_admin and accion='profile.create') then
@@ -51,6 +56,10 @@ begin
   begin
     update auth.users set email_change='no-se-permite@example.invalid' where id=worker;
     raise exception 'Una cuenta interna pudo cambiar de correo';
+  exception when insufficient_privilege then null; end;
+  begin
+    update auth.users set raw_user_meta_data='{"nombre":"Cambio no autorizado"}' where id=worker;
+    raise exception 'Una cuenta activa pudo cambiar sus metadatos';
   exception when insufficient_privilege then null; end;
   update auth.users set encrypted_password='test-opaque-hash' where id=worker;
 end;
