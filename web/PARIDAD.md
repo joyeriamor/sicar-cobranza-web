@@ -31,7 +31,7 @@ La interfaz muestra neto, ganancia, ajuste, pago anterior, abono actual, acumula
 2. Correcciones de cobros liquidados/pendientes, cambios de modalidad, reconstrucción de historial y permisos administrativos.
 3. Registro/pago de objetivos de bonos en Diferencias; hoy se calculan los objetivos y se pueden capturar los conceptos manualmente.
 4. Autenticación y administración de usuarios; endpoints transaccionales que calculen en servidor y conecten la UI al esquema Supabase ya creado.
-5. Reportes detallados y tickets equivalentes a todas las vistas del escritorio, además de los CSV actuales.
+5. Reportes descargables detallados equivalentes a las consultas del escritorio, además de los CSV actuales.
 6. Cotejo visual en navegador y funcional con el .exe en Windows antes de declarar equivalencia completa.
 
 ## Segunda entrega: grupos, operaciones y cierre
@@ -42,16 +42,20 @@ La interfaz muestra neto, ganancia, ajuste, pago anterior, abono actual, acumula
 - Recuperaciones conservan mes, grupo de origen y modalidad. Inscripciones y comisiones atrasadas se registran por grupo; estas últimas se restan del corte incluso pendientes, como en el escritorio.
 - Pago de comisiones, sin repetir ni cambiar las ya pagadas. El arqueo descuenta solo comisiones normales pagadas.
 - Cierre con importe automático, gastos detallados, efectivo y depósito. Snapshot del resumen y conciliación conservado para consulta; se permite cerrar con faltante/sobrante, igual que el original. Un corte cerrado no puede recibir abonos, auxiliares, nuevas ventas ni pagos de comisiones, ni volver a cerrarse.
-- El cierre y la consulta CSV no sustituyen todavía los reportes detallados/impresos del .exe. No se implementó reapertura sin validar primero su flujo administrativo.
+- El cierre y la consulta CSV no sustituyen todavía los reportes descargables detallados. No se implementó reapertura sin validar primero su flujo administrativo.
 - Historial local de acciones; los cobros conservan antes/después. La atribución por usuario está pendiente de autenticación.
 - La base independiente SICAR COBRANZA tiene 16 tablas con RLS, índices, importes decimales, autorizaciones de lectura por grupo y escrituras públicas revocadas. Las comprobaciones SQL de diferencias, arqueos, duplicados y denegación de escritura fueron revertidas y no dejaron datos de prueba. Detalles en `../database/README.md`.
 
 ## Verificación realizada
 
-82 pruebas automatizadas con Node.js: límites de tramos, notas, abonos, ajuste mixto, autoajustes, redondeo, modalidades informativas, bonos, conciliación, doble envío, recarga, cambios en otra pestaña y fallo de almacenamiento. Las pruebas de interfaz ejecutan los scripts reales con un adaptador DOM en memoria; no sustituyen una prueba visual en navegador.
+109 pruebas automatizadas con Node.js: límites de tramos, notas, abonos, ajuste mixto, autoajustes, redondeo, modalidades informativas, bonos, conciliación, doble envío, recarga, cambios en otra pestaña y fallo de almacenamiento. Las pruebas de interfaz ejecutan los scripts reales con un adaptador DOM en memoria; no sustituyen una prueba visual en navegador.
 
 Se verificó la sintaxis de los scripts. Además se ejecutaron comprobaciones SQL contra la nueva estructura de Supabase y el asesor de seguridad no reportó avisos. No se ejecutó el .exe de Windows ni se afirma una comparación automática con ese ejecutable. La prueba visual con Chrome no pudo completarse: el entorno impide abrir el navegador de pruebas y escuchar un puerto local. La base histórica y el proyecto C# no fueron modificados.
 
 ## Acceso y publicación preparada
 
-Login con Supabase Auth y perfil activo, registro sin permisos automáticos y temas claro/vino, oscuro y arena. La vista de prueba permanece separada y no consulta datos de negocio del servidor. Se revisaron la pantalla de acceso y el selector en Chrome nativo. La carpeta /docs está lista para Pages; la elección de cuenta GitHub y el correo del primer administrador están pendientes de respuesta.
+Login con Supabase Auth y perfil activo, registro sin permisos automáticos y temas claro/vino, oscuro y arena. La vista de prueba permanece separada y no consulta datos de negocio del servidor. Se revisaron la pantalla de acceso y el selector en Chrome nativo. La carpeta /docs está lista para Pages; el sitio está publicado en joyeriamor/sicar-cobranza-web. El primer administrador sigue pendiente.
+
+La versión web no tendrá impresión de tickets, por decisión del usuario. La paridad funcional se limita a los procesos y reportes descargables, excluyendo la impresión.
+
+Personalización visual adaptada del panel de K@nd@: ocho paletas, color personalizado, claro/oscuro, vista previa global, guardar/cancelar y contraste automático. Preferencia guardada por navegador.

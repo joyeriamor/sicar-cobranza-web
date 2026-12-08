@@ -12,7 +12,7 @@ Después abrir http://127.0.0.1:4173. El almacenamiento directo desde archivo pu
 
 ## Acceso y temas
 
-Pantalla de login con Supabase Auth, registro sin privilegios automáticos y verificación de perfil activo. Se requiere crear la primera cuenta y habilitar su perfil de administrador. La vista de prueba permite revisar el sistema sin usar datos reales. Temas claro con vino, oscuro y arena.
+Pantalla de login con Supabase Auth, registro sin privilegios automáticos y verificación de perfil activo. Se requiere crear la primera cuenta y habilitar su perfil de administrador. La vista de prueba permite revisar el sistema sin usar datos reales. Panel de personalización adaptado de K@nd@: ocho paletas, color personalizado y modos claro/oscuro; vista previa global y guardar/cancelar.
 
 ## Disponible
 
@@ -32,7 +32,7 @@ Pantalla de login con Supabase Auth, registro sin privilegios automáticos y ver
 
 Sigue siendo una demostración local: usa ventas ficticias, no conecta a Supabase y no reemplaza todavía el .exe. Los datos se guardan únicamente en este navegador. La clave anterior `amor-cobranza-preview-v1` se conserva intacta, pero sus abonos simplificados no se incorporan al nuevo registro `amor-operaciones-v2` porque no tenían modalidad ni base de cálculo.
 
-Consultar `PARIDAD.md` para fuentes exactas, diferencias encontradas y trabajo pendiente. Faltan correcciones completas, importadores Excel/PDF, reportes/tickets detallados, registro de bonos y administración de usuarios, además de conectar las operaciones transaccionales del backend. El login ya verifica la sesión y el perfil; no se ha creado la primera cuenta de administrador. Se creó el esquema protegido de 16 tablas en el proyecto independiente SICAR COBRANZA; ver ../database/README.md. La UI aún no guarda datos en ese proyecto.
+Consultar `PARIDAD.md` para fuentes exactas, diferencias encontradas y trabajo pendiente. Faltan correcciones completas, importadores Excel/PDF, reportes detallados, registro de bonos y administración de usuarios, además de conectar las operaciones transaccionales del backend. El login ya verifica la sesión y el perfil; no se ha creado la primera cuenta de administrador. Se creó el esquema protegido de 16 tablas en el proyecto independiente SICAR COBRANZA; ver ../database/README.md. La UI aún no guarda datos en ese proyecto.
 
 ## Pruebas y vista previa
 
@@ -42,3 +42,5 @@ python3 build_preview.py
 ```
 
 El generador actualiza `vista-previa.html` y `../amor-preview.html` desde los archivos fuente, sin dependencias externas. La vista incluye los scripts y estilos; Google Fonts es opcional, con tipografías locales de respaldo.
+
+La versión web no tendrá impresión de tickets, por decisión del usuario. La paridad funcional se limita a los procesos y reportes descargables, excluyendo la impresión.
