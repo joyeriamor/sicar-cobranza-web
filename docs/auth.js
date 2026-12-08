@@ -4,11 +4,25 @@
  const auth=document.getElementById('auth-screen'),app=document.getElementById('application');
  const status=document.getElementById('auth-status'),form=document.getElementById('auth-form'),submit=document.getElementById('auth-submit');
  const setStatus=(message,error=false)=>{status.textContent=message;status.dataset.error=String(error);};
- function showLogin(){app.hidden=true;auth.hidden=false;document.getElementById('auth-password').value='';document.getElementById('auth-title').textContent=mode==='register'?'Crea tu cuenta':'Bienvenido a AMOR';submit.textContent=mode==='register'?'Crear cuenta':'Iniciar sesión';document.getElementById('auth-switch').textContent=mode==='register'?'Ya tengo cuenta':'Crear mi cuenta';document.getElementById('auth-password').autocomplete=mode==='register'?'new-password':'current-password';document.getElementById('auth-password').minLength=mode==='register'?12:1;}
+ function showLogin(){
+  const registering=mode==='register',password=document.getElementById('auth-password');
+  app.hidden=true;
+  auth.hidden=false;
+  password.value='';
+  password.autocomplete=registering?'new-password':'current-password';
+  password.minLength=registering?12:1;
+  document.getElementById('auth-title').textContent=registering?'Crea tu cuenta de SICAR Cobranza':'Bienvenido a AMOR';
+  document.getElementById('auth-help').textContent=registering
+   ?'Usa una contraseña de al menos 12 caracteres. Confirma el correo para que puedan habilitar tu acceso.'
+   :'Ingresa con tu cuenta para continuar.';
+  submit.textContent=registering?'Crear cuenta':'Iniciar sesión';
+  document.getElementById('auth-switch').textContent=registering?'Ya tengo cuenta':'Crear mi cuenta';
+ }
  function enter(name,role,demo){
   auth.hidden=true;app.hidden=false;document.getElementById('session-name').textContent=name;document.getElementById('session-role').textContent=demo?'Vista de prueba':role==='admin'?'Administrador':'Usuario';
   document.getElementById('session-avatar').textContent=name.trim().slice(0,2).toUpperCase();
   document.getElementById('session-banner').textContent=demo?'Vista de prueba · Los movimientos se guardan solo en este navegador.':'Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
+  document.getElementById('session-sidebar').textContent=demo?'Entorno de demostración':'Operación de SICAR Cobranza';
   document.getElementById('session-footer').textContent=demo?'Datos de ejemplo':'SICAR Cobranza · Supabase';
  }
  async function authorize(session){

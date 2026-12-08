@@ -20,3 +20,21 @@ test('Registro no concede rol ni acceso automático',async()=>{const a=authHarne
 test('Perfil sin verificar en servidor no entra',async()=>{const a=authHarness();a.client.auth.getUser=async()=>({data:{user:null},error:{message:'offline'}});await a.submit();assert.equal(a.node('application').hidden,true);assert.equal(a.reads,0);});
 test('SIGNED_OUT bloquea una comprobación de acceso que está en curso',async()=>{const a=authHarness();let resolve;a.client.auth.getUser=()=>new Promise(r=>resolve=r);const task=a.submit();await tick();a.event('SIGNED_OUT',null);resolve({data:{user:{id:'verified-user'}},error:null});await task;assert.equal(a.node('application').hidden,true);});
 test('Tema guarda preferencia, sincroniza selectores y rechaza valores ajenos',()=>{const data=new Map([['amor-theme','oscuro']]),controls=[{},{}],doc={documentElement:{dataset:{},style:{setProperty(){}}},querySelectorAll:()=>controls,addEventListener(){}};const context=vm.createContext({document:doc,window:{},localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}});vm.runInContext(fs.readFileSync(path.join(__dirname,'../theme.js'),'utf8'),context);assert.equal(doc.documentElement.dataset.theme,'oscuro');assert.equal(controls[0].value,'oscuro');vm.runInContext("window.AmorTheme.apply('arena')",context);assert.equal(doc.documentElement.dataset.theme,'arena');vm.runInContext("window.AmorTheme.apply('verde-inventado')",context);assert.equal(doc.documentElement.dataset.theme,'claro');});
+
+test('El registro explica la confirmación de correo y la activación del acceso',()=>{
+ const a=authHarness();
+ a.node('auth-switch').handlers.click();
+ assert.equal(a.node('auth-password').minLength,12);
+ assert.match(a.node('auth-title').textContent,/SICAR Cobranza/);
+ assert.match(a.node('auth-help').textContent,/Confirma el correo/);
+ a.node('auth-switch').handlers.click();
+ assert.equal(a.node('auth-password').minLength,1);
+ assert.doesNotMatch(a.node('auth-help').textContent,/Confirma el correo/);
+});
+test('La sesión operativa se distingue de la demostración en el menú',async()=>{
+ const a=authHarness();
+ await a.submit();
+ assert.equal(a.node('session-sidebar').textContent,'Operación de SICAR Cobranza');
+ a.node('auth-demo').handlers.click();
+ assert.equal(a.node('session-sidebar').textContent,'Entorno de demostración');
+});
