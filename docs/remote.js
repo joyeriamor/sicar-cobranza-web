@@ -98,7 +98,13 @@
     retryKeys.clear();
     if(typeof clearImportPreview==="function")clearImportPreview();
     if(typeof clearAdminUsers==="function")clearAdminUsers();
-    document.getElementById('operation-dialog')?.close();
+    if(typeof clearReportFilters==='function')clearReportFilters();
+    const dialog=document.getElementById('operation-dialog');
+    if(dialog?.open)dialog.close();
+    dialog?.remove();
+    activeSale=undefined;
+    activeOperation=undefined;
+    correctingOperation=false;
     if (previous) display(previous, true);
   }
 

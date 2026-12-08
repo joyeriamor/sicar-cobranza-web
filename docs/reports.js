@@ -8,6 +8,7 @@ const reportColumns={
 };
 const reportTitles={cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
 const reportState={kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''};
+function clearReportFilters(){Object.assign(reportState,{kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''});}
 const reportDate=value=>value?new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}):'';
 const reportMoment=value=>value?new Date(value).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}):'';
 const reportStatus=kind=>({cobros:['Pendiente','Con abonos','Liquidado'],comisiones:['Pendiente','Seleccionada','Pagada'],
