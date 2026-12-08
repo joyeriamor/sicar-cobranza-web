@@ -1,0 +1,57 @@
+# Traslado de SICARCobranza a web — avance del 8 de diciembre de 2026
+
+Objetivo: conservar las reglas del programa de escritorio y mejorar la organización web. No se requiere importar la base histórica. El código de referencia está en `el proyecto original SICARCobranza`, AssemblyVersion 1.0.26.0; contiene los ajustes V40. La copia de Escritorio es anterior (1.0.10.0).
+
+## Alcance integrado
+
+| Parte | Fuente C# | Implementación web |
+| --- | --- | --- |
+| Once modalidades y cálculos | `FormPrincipal.cs`, `CalcularTodo`, líneas 2521–3388 | `business-rules.js`, `calcular` |
+| Redondeo de ganancias/comisiones al peso | `FormPrincipal.cs`, `RedondearAlEntero`, línea 2503 | Cálculo en centavos enteros, mitades hacia afuera |
+| Validaciones al registrar | `FormPrincipal.cs`, `btnGuardarDevolucion_Click`, líneas 3811–3909 | `validarRegistro`; campos mixtos positivos y suma limitada al neto |
+| Historial de abonos | `Services/CobranzaService.cs`, `TipoManejaAbonos`, línea 801 | Cinco modalidades; acumulado separado del abono individual |
+| Habilitación de comisión | `FormPrincipal.cs`, `GuardarComisionEnPago`, línea 4283 | Especial, mixta, Especial 60% y Promotora 50% esperan liquidación; Consigna puede generar pendiente con pago parcial |
+| Saldo guardado | `Models/Venta.cs`, `SaldoRestante` | Resultado usado en tablas y recargas |
+| Bonos de casa/efectivo y mejores vendedoras | `Services/BonoService.cs`, líneas 97–335 | Cálculo por ruta, máximo documento por nombre, nivel por $1,000 y candidatas por $1,500 |
+| Conciliación de arqueo | `FrmArqueo.cs`, `ActualizarTotales`, línea 818 | Importe del corte − gastos − efectivo − depósitos; captura manual del importe del corte |
+
+La interfaz muestra neto, ganancia, ajuste, pago anterior, abono actual, acumulado, saldo y comisión antes de guardar. Los datos de prueba se guardan en un único registro local con revisión para detectar otra pestaña y evitar sobrescrituras. El historial y las comisiones no se duplican al reenviar el mismo formulario. Los conceptos informativos no crean abonos. Regalo confirma sin escribir un movimiento financiero, igual que el botón Guardar original.
+
+## Diferencias encontradas en el propio código original
+
+- Regalo muestra saldo cero en `CalcularTodo`, pero el botón Guardar retorna sin persistir. La web conserva ese comportamiento de no registro; en la vista de cálculo el saldo procede del modelo, por lo que puede verse el neto.
+- Especial/Contado con MontoBase = 0: la pantalla usa la base cero, pero `Venta.SaldoRestante` usa MontoNeto como respaldo. Las tablas web usan el modelo guardado. Contado exige Monto Aplicado positivo al registrar.
+- Consigna con centavos: el pago sugerido se redondea al entero, pero el saldo del modelo se calcula con el importe original y la ganancia. Puede persistir una fracción de saldo cuando el sugerido quedó por debajo; no se agregó una tolerancia de liquidación inventada.
+- El autoajuste de Consigna anterior a $1,000 retorna anticipadamente en el escritorio y asigna el pago de manera distinta al flujo normal. La web registra el dinero calculado como un movimiento y conserva explícitamente la base ajustada entre abonos; esta parte necesita cotejo funcional en Windows.
+- El motor permite calcular correcciones reemplazando el total sin sumarlo al anterior, pero la interfaz no habilita correcciones hasta trasladar los permisos, grupos/cortes y auditoría. La modalidad y base del cobro quedan bloqueadas una vez registrado.
+
+## Pendiente para equivalencia completa
+
+1. Importación de ventas desde Excel/PDF; el alta manual, los asesores y los grupos ya están implementados localmente.
+2. Correcciones de cobros liquidados/pendientes, cambios de modalidad, reconstrucción de historial y permisos administrativos.
+3. Registro/pago de objetivos de bonos en Diferencias; hoy se calculan los objetivos y se pueden capturar los conceptos manualmente.
+4. Autenticación y administración de usuarios; endpoints transaccionales que calculen en servidor y conecten la UI al esquema Supabase ya creado.
+5. Reportes detallados y tickets equivalentes a todas las vistas del escritorio, además de los CSV actuales.
+6. Cotejo visual en navegador y funcional con el .exe en Windows antes de declarar equivalencia completa.
+
+## Segunda entrega: grupos, operaciones y cierre
+
+- `workflow.js` traslada validaciones de GrupoService, VentaService, FrmDiferencia, FrmRecuperacion y FrmArqueo. `management.js` presenta sus formularios.
+- Asesores, grupos, renombrado de grupos abiertos, ventas y deduplicación por folio/fecha.
+- Diferencias: pago menos monto otorgado; Contado genera comisión al 10%, redondeada al entero y vinculada únicamente a esa diferencia. Cartón se registra con este nombre normalizado para que su efectivo entre al arqueo.
+- Recuperaciones conservan mes, grupo de origen y modalidad. Inscripciones y comisiones atrasadas se registran por grupo; estas últimas se restan del corte incluso pendientes, como en el escritorio.
+- Pago de comisiones, sin repetir ni cambiar las ya pagadas. El arqueo descuenta solo comisiones normales pagadas.
+- Cierre con importe automático, gastos detallados, efectivo y depósito. Snapshot del resumen y conciliación conservado para consulta; se permite cerrar con faltante/sobrante, igual que el original. Un corte cerrado no puede recibir abonos, auxiliares, nuevas ventas ni pagos de comisiones, ni volver a cerrarse.
+- El cierre y la consulta CSV no sustituyen todavía los reportes detallados/impresos del .exe. No se implementó reapertura sin validar primero su flujo administrativo.
+- Historial local de acciones; los cobros conservan antes/después. La atribución por usuario está pendiente de autenticación.
+- La base independiente SICAR COBRANZA tiene 16 tablas con RLS, índices, importes decimales, autorizaciones de lectura por grupo y escrituras públicas revocadas. Las comprobaciones SQL de diferencias, arqueos, duplicados y denegación de escritura fueron revertidas y no dejaron datos de prueba. Detalles en `../database/README.md`.
+
+## Verificación realizada
+
+82 pruebas automatizadas con Node.js: límites de tramos, notas, abonos, ajuste mixto, autoajustes, redondeo, modalidades informativas, bonos, conciliación, doble envío, recarga, cambios en otra pestaña y fallo de almacenamiento. Las pruebas de interfaz ejecutan los scripts reales con un adaptador DOM en memoria; no sustituyen una prueba visual en navegador.
+
+Se verificó la sintaxis de los scripts. Además se ejecutaron comprobaciones SQL contra la nueva estructura de Supabase y el asesor de seguridad no reportó avisos. No se ejecutó el .exe de Windows ni se afirma una comparación automática con ese ejecutable. La prueba visual con Chrome no pudo completarse: el entorno impide abrir el navegador de pruebas y escuchar un puerto local. La base histórica y el proyecto C# no fueron modificados.
+
+## Acceso y publicación preparada
+
+Login con Supabase Auth y perfil activo, registro sin permisos automáticos y temas claro/vino, oscuro y arena. La vista de prueba permanece separada y no consulta datos de negocio del servidor. Se revisaron la pantalla de acceso y el selector en Chrome nativo. La carpeta /docs está lista para Pages; la elección de cuenta GitHub y el correo del primer administrador están pendientes de respuesta.
