@@ -49,7 +49,7 @@ function loadOperation(correction=false){
   const options=group?[group]:available;
   document.getElementById('op-group-label').hidden=!remote;
   const groupInput=document.getElementById('op-group');
-  groupInput.innerHTML=options.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('');
+  groupInput.innerHTML=options.map(g=>`<option value="${g.id}" ${g.id===activeGroupId?'selected':''}>${esc(g.name)}</option>`).join('');
   groupInput.disabled=!!prior;
   document.getElementById('op-correct').hidden=!(remote&&window.AmorRemote.admin&&prior&&group?.open&&!correctingOperation);
   document.getElementById('op-payment-caption').textContent=correctingOperation?'Total acumulado corregido':'Abono de hoy';
@@ -131,7 +131,7 @@ async function submitRemoteOperation(){
 }
 const bonusTypes=['Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar'];
 function bonosView(){
-  const selected=routeFilter===''?0:Number(routeFilter);
+  const selected=routeFilter===''?Math.max(0,ledger.groups.findIndex(g=>g.id===activeGroupId)):Number(routeFilter);
   const group=ledger.groups[selected]||ledger.groups[0];
   if(!group)return head('Bonos','Consulta los objetivos por grupo.')+'<p class="empty">Aún no hay grupos disponibles.</p>';
   const documents=ledger.operations.filter(o=>o.group===group.id).map(o=>{
@@ -152,7 +152,7 @@ function bonosView(){
       <button class="button secondary" type="submit">Registrar ${esc(type.toLowerCase())}</button></div></form>`;
   };
   return head('Bonos por grupo','Cuenta el documento elegible de mayor importe de cada persona.')
-    +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>
+    +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(groupCaption(g))}</option>`).join('')}</select></label>
       <dl class="calculation"><div><dt>Personas con mínimo $1,000</dt><dd>${b.nivel}</dd></div>
         <div><dt>Candidatas con mínimo $1,500</dt><dd>${b.personasMinimo1500}</dd></div></dl>
       <h2>Bono de Casa · ${mxn(b.bonoCasa)}</h2>${register('casa','Bono de Casa',b.bonoCasa)}

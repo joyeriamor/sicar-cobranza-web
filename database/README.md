@@ -4,7 +4,9 @@ Proyecto independiente `qdfaspxnhqnccfxtardn`. `schema.sql` describe el esquema 
 
 ## Datos y permisos
 
-Las tablas públicas tienen RLS y conservan las escrituras directas revocadas para `anon` y `authenticated`. `sicar_estado` consulta una instantánea de las filas visibles para un perfil activo. Un operador ve sus grupos asignados; también ve ventas pendientes de ese asesor cuando tiene un grupo abierto autorizado. Los asesores y grupos nuevos se dan de alta desde una cuenta administradora.
+Las tablas públicas tienen RLS y conservan las escrituras directas revocadas para `anon` y `authenticated`. `sicar_estado` consulta una instantánea de las filas visibles para un perfil activo. Un operador ve sus grupos asignados; también ve ventas pendientes de ese asesor cuando tiene un grupo abierto autorizado. Los administradores dan de alta asesores. Operadores activos pueden crear un grupo con un asesor sin grupos ni ventas o con un asesor de un grupo que ya tienen asignado. El nuevo grupo queda asignado a su creador. Para acceder a un grupo ajeno sigue siendo necesaria una asignación administrativa.
+
+El corte se identifica por el ID del grupo, igual que en el esquema de escritorio. El nombre solo debe ser único entre los cortes abiertos. Una solicitud de alta selecciona el corte abierto del mismo nombre cuando es accesible. Al cerrar, se conserva su ID, sus movimientos, su arqueo y su fecha; un corte posterior con el mismo nombre recibe un ID nuevo.
 
 `sicar_ejecutar` valida el rol, grupo, versión del cobro, estado del corte y datos de cada mutación. La función privada serializa las mutaciones y almacena el resultado por UUID para que un reintento no duplique la operación. El movimiento y su registro de auditoría se escriben en la misma transacción. Las correcciones se registran como ajustes firmados en el historial. El cierre conserva sus importes de conciliación.
 

@@ -8,6 +8,10 @@ El estado inicial y las discrepancias observadas del .exe quedan documentados ab
 
 La validación local cubre persistencia y bloqueos con PostgreSQL, además de reglas y casos de importación. La importación PDF usa texto seleccionable y su compatibilidad debe cotejarse con los formatos PDF reales del negocio. El flujo web conserva el bloqueo de cortes cerrados y excluye reinicio, borrados masivos e impresión. Aún corresponde cotejar en Windows las diferencias de redondeo y de autoajuste descritas aquí y validar el recorrido con la primera cuenta operativa.
 
+### Selección de grupos e historial de cortes
+
+`FrmSeleccionGrupo` permite crear o seleccionar grupos abiertos y `GrupoService.CrearGrupo` inserta un nuevo `IdGrupo` sin una restricción global sobre el nombre. `FormPrincipal` guarda el arqueo por ese ID y `FrmConsultarCierres` consulta el historial por ID y fecha de cierre. La web reutiliza el corte abierto del mismo nombre cuando está autorizado y conserva el ID del corte previo al crear otro con ese nombre. No programa aperturas ni cierres mensuales automáticos.
+
 ## Alcance integrado
 
 | Parte | Fuente C# | Implementación web |

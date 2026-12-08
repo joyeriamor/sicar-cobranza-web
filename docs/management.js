@@ -10,17 +10,59 @@ function initializeWorkflow(){
  for(const c of ledger.commissions){c.group??=(sales.find(s=>s.id===c.sale)?.route??0)+1;c.id??='sale-'+c.sale;c.paid??=false;}
  syncCatalogs();
 }
-function syncCatalogs(){sales=ledger.sales;routeNames.splice(0,routeNames.length,...ledger.groups.map(g=>g.name));}
+function syncCatalogs(){sales=ledger.sales;routeNames.splice(0,routeNames.length,...ledger.groups.map(groupCaption));}
 function commitCommand(type,data,id=crypto.randomUUID()){
  const next=AmorWorkflow.apply(ledger,{id,type,data});saveLedger(next);syncCatalogs();render();return next;
 }
-const groupChoices=(selected,openOnly=false)=>ledger.groups.filter(g=>!openOnly||g.open).map(g=>`<option value="${g.id}" ${Number(selected)===g.id?'selected':''}>${esc(g.name)}${g.open?'':' · CERRADO'}</option>`).join('');
+let activeGroupId=null;
+function groupDate(date){
+ return date?new Date(date).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City',day:'numeric',month:'short',year:'numeric'}):'—';
+}
+function groupCaption(group){
+ return group.open?group.name:`${group.name} · cierre ${groupDate(group.closedAt)} · #${group.id}`;
+}
+const groupChoices=(selected,openOnly=false)=>ledger.groups.filter(g=>!openOnly||g.open).map(g=>`<option value="${g.id}" ${Number(selected)===g.id?'selected':''}>${esc(groupCaption(g))}</option>`).join('');
 function field(name,label,type='text',value='',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra} required></label>`;}
-function groupSelect(selected){return `<label>Grupo / corte<select name="group" required>${groupChoices(selected,true)}</select></label>`;}
+function groupSelect(selected=activeGroupId){return `<label>Grupo / corte<select name="group" required>${groupChoices(selected,true)}</select></label>`;}
 function formBox(type,title,fields,submit='Guardar'){return `<section class="panel report-card"><h2>${title}</h2><form data-command="${type}"><div class="form-grid">${fields}</div><p class="management-error" role="alert"></p><div class="dialog-actions"><button class="button primary">${submit}</button></div></form></section>`;}
+function selectWorkGroup(id){
+ const group=ledger.groups.find(g=>g.id===Number(id)&&g.open);
+ if(!group)throw new Error('Selecciona un grupo abierto que esté disponible para tu cuenta.');
+ activeGroupId=group.id;
+ cutGroup=group.id;
+ routeFilter='';
+ render();
+ return group;
+}
+
 function groupsView(){
- const canCreate=!window.AmorRemote?.live||window.AmorRemote.admin;
- return head('Grupos y asesores','Organiza cada corte, su asesor y su estado.')+(canCreate?`<div class="report-grid">${formBox('advisor.create','Nuevo asesor',field('name','Nombre'))}${formBox('group.create','Nuevo grupo',field('name','Nombre del grupo')+`<label>Asesor<select name="advisor">${ledger.advisors.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>`)}</div>`:'')+`<section class="panel"><div class="panel-head"><h2>Cortes registrados</h2><span>${ledger.groups.length} grupos</span></div><div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>ASESOR</th><th>ESTADO</th><th>RENOMBRAR</th><th>CONSULTAR</th></tr></thead><tbody>${ledger.groups.map(g=>`<tr><td>${esc(g.name)}</td><td>${esc(ledger.advisors.find(a=>a.id===g.advisor)?.name||'')}</td><td><span class="pill ${g.open?'green':'gray'}">${g.open?'Abierto':'Cerrado'}</span></td><td>${g.open?`<form data-command="group.rename" class="inline-form"><input type="hidden" name="group" value="${g.id}"><input name="name" aria-label="Nuevo nombre de ${esc(g.name)}" required maxlength="100"><button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td><td><button class="table-action" data-cut="${g.id}">Ver corte ↗</button></td></tr>`).join('')}</tbody></table></div></section>`;
+ const canCreateAdvisor=!window.AmorRemote?.live||window.AmorRemote.admin;
+ const active=ledger.groups.find(g=>g.id===activeGroupId&&g.open);
+ const hasOpenGroup=ledger.groups.some(g=>g.open);
+ const advisors=ledger.advisors.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+ const advisorForm=canCreateAdvisor?formBox('advisor.create','Nuevo asesor',field('name','Nombre')):'';
+ const groupForm=formBox('group.create','Nuevo grupo',
+  field('name','Nombre del grupo','text','','maxlength="100"')
+  +`<label>Asesor para un grupo nuevo<select name="advisor"><option value="">Selecciona un asesor</option>${advisors}</select></label>`);
+ const selector=hasOpenGroup?`<section class="panel report-card"><h2>Grupo de trabajo</h2>
+  ${active?`<p>Grupo activo: <strong>${esc(active.name)}</strong></p>`:''}
+  <form id="select-active-group"><div class="form-grid">${groupSelect()}</div>
+   <div class="dialog-actions"><button class="button secondary" type="submit">Usar grupo</button></div>
+  </form></section>`:'';
+ const ordered=[...ledger.groups].sort((a,b)=>Number(b.open)-Number(a.open)||String(b.closedAt||'').localeCompare(String(a.closedAt||''))||b.id-a.id);
+ const entries=ordered.map(g=>`<tr><td>${esc(g.name)}</td>
+  <td>${esc(ledger.advisors.find(a=>a.id===g.advisor)?.name||'')}</td>
+  <td><span class="pill ${g.open?'green':'gray'}">${g.open?'Abierto':'Cerrado'}</span></td>
+  <td>${esc(groupDate(g.date))}</td><td>${esc(groupDate(g.closedAt))}</td>
+  <td>${g.open?`<form data-command="group.rename" class="inline-form">
+    <input type="hidden" name="group" value="${g.id}"><input name="name" aria-label="Nuevo nombre de ${esc(g.name)}" required maxlength="100">
+    <button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td>
+  <td><button class="table-action" data-cut="${g.id}">Ver corte ↗</button></td></tr>`).join('');
+ return head('Grupos y asesores','Usa un grupo abierto o crea un corte nuevo. Los cortes cerrados conservan su historial.')
+  +selector+`<div class="report-grid">${advisorForm}${groupForm}</div>
+   <section class="panel"><div class="panel-head"><h2>Cortes registrados</h2><span>${ledger.groups.length} grupos</span></div>
+    <div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>ASESOR</th><th>ESTADO</th><th>APERTURA</th><th>FECHA DE CIERRE</th><th>RENOMBRAR</th><th>CONSULTAR</th></tr></thead>
+    <tbody>${entries}</tbody></table></div></section>`;
 }
 function salesEntryView(){return head('Registrar venta','El folio y la fecha identifican cada venta.')+(ledger.groups.some(g=>g.open)?formBox('sale.create','Nueva venta',groupSelect()+field('date','Fecha','date',new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}))+field('folio','Folio')+field('name','Nombre del cliente')+field('amount','Importe de venta','number','', 'min="0.01" step="0.01"')):'<p class="empty">Abre un grupo para registrar ventas.</p>');}
 const differenceTypes=['PXC','Garantía','Contado','Cartón','REGALO X VTA ESP','REGALO AUTORIZADO','CANCELACION N. CREDITO','DEVOLUCION N. CREDITO','Bono Invitada','Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar','Bono de Casa','Bono en Efectivo'];
@@ -50,7 +92,13 @@ function cutView(){
 }
 function fullCommissionsView(){return head('Comisiones','Selecciona y registra el pago; las comisiones pagadas se descuentan del corte.')+`<section class="panel"><div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>CLIENTE</th><th>ORIGEN</th><th>COMISIÓN</th><th>ESTADO / ACCIÓN</th></tr></thead><tbody>${ledger.commissions.map(c=>{const sale=sales.find(s=>s.id===c.sale);return `<tr><td>${esc(ledger.groups.find(g=>g.id===c.group)?.name||'')}</td><td>${esc(c.name||sale?.name||'')}</td><td>${esc(c.tipo)} · ${esc(c.folio||sale?.folio||'')}</td><td>${mxn(c.amount)}</td><td>${c.paid?'Pagada · '+esc(new Date(c.paidAt).toLocaleDateString('es-MX')):`<button class="table-action" data-commission-select="${esc(c.id)}">${c.selected?'Seleccionada ✓':'Seleccionar'}</button> <button class="table-action" data-commission-pay="${esc(c.id)}">Registrar pago</button>`}</td></tr>`;}).join('')}</tbody></table></div>${ledger.commissions.length?'':'<p class="empty">No hay comisiones generadas.</p>'}</section>`;}
 document.addEventListener('submit',async event=>{
- const form=event.target;if(!form.dataset?.command)return;event.preventDefault();
+ const form=event.target;
+ if(form.id==='select-active-group'){
+  event.preventDefault();
+  try{selectWorkGroup(new FormData(form).get('group'));}catch(error){toast(error.message);}
+  return;
+ }
+ if(!form.dataset?.command)return;event.preventDefault();
  const save=form.querySelector('button[type=submit],button:not([type])');
  if(save?.disabled)return;
  try{
@@ -62,8 +110,13 @@ document.addEventListener('submit',async event=>{
   }
   if(window.AmorRemote?.live){
    if(save)save.disabled=true;
-   await window.AmorRemote.command(form.dataset.command,data);
-   toast('Operación guardada en Supabase.');
+   const result=await window.AmorRemote.command(form.dataset.command,data);
+   if(form.dataset.command==='group.create'){
+    selectWorkGroup(result.id);
+    toast(result.reutilizado?'Se seleccionó el grupo existente.':'Grupo creado y seleccionado.');
+   }else{
+    toast('Operación guardada en Supabase.');
+   }
    if(form.dataset.command==='profile.set')void loadUsers().catch(error=>toast(error.message));
   }else{
    form.dataset.commandId??=crypto.randomUUID();

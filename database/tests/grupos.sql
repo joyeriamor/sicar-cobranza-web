@@ -1,0 +1,98 @@
+-- Isolated integration test: operator, open-group reuse and two cuts with one display name.
+begin;
+insert into app_private.sicar_instalacion(codigo_sha256,vence)
+values (repeat('f',64),now()+interval '1 hour');
+insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
+values ('c0000000-0000-4000-8000-000000000001','admin_grupos@cuentas-sicar.invalid',now(),
+  jsonb_build_object('sicar_administrada','v1','sicar_usuario','admin_grupos','sicar_nombre','Administración',
+    'sicar_rol','admin','sicar_codigo_sha256',repeat('f',64)));
+set constraints all immediate;
+insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
+values ('c0000000-0000-4000-8000-000000000002','operador_grupos@cuentas-sicar.invalid',now(),
+  jsonb_build_object('sicar_administrada','v1','sicar_usuario','operador_grupos','sicar_nombre','Operador',
+    'sicar_rol','usuario','sicar_actor','c0000000-0000-4000-8000-000000000001'));
+set local role authenticated;
+do $$
+declare
+  admin text := 'c0000000-0000-4000-8000-000000000001';
+  operador text := 'c0000000-0000-4000-8000-000000000002';
+  asesor bigint;
+  asesor_ajeno bigint;
+  ajeno bigint;
+  diciembre bigint;
+  enero bigint;
+  venta bigint;
+  operacion uuid := gen_random_uuid();
+  datos jsonb;
+  resultado jsonb;
+begin
+  perform set_config('request.jwt.claim.sub',admin,true);
+  asesor := (public.sicar_ejecutar(gen_random_uuid(),'advisor.create','{"name":"Asesor de prueba"}')->>'id')::bigint;
+  asesor_ajeno := (public.sicar_ejecutar(gen_random_uuid(),'advisor.create','{"name":"Otro asesor"}')->>'id')::bigint;
+  ajeno := (public.sicar_ejecutar(gen_random_uuid(),'group.create',jsonb_build_object('name','Grupo ajeno','advisor',asesor_ajeno))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'sale.create',jsonb_build_object('group',ajeno,'name','Venta ajena','folio','AJENO','date','2026-12-08','amount',300));
+
+  perform set_config('request.jwt.claim.sub',operador,true);
+  if not exists(select 1 from public.asesores where id=asesor)
+    or exists(select 1 from public.asesores where id=asesor_ajeno) then
+    raise exception 'El catálogo de asesores no respeta las asignaciones.';
+  end if;
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'group.create',jsonb_build_object('name','Grupo ajeno','advisor',asesor));
+    raise exception 'El operador adquirió acceso a un grupo ajeno.';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'group.create',jsonb_build_object('name','Otro nombre','advisor',asesor_ajeno));
+    raise exception 'El operador adquirió acceso a las ventas de un asesor ajeno.';
+  exception when insufficient_privilege then null; end;
+
+  datos := jsonb_build_object('name','Hugo Nanchital','advisor',asesor);
+  resultado := public.sicar_ejecutar(operacion,'group.create',datos);
+  diciembre := (resultado->>'id')::bigint;
+  if (resultado->>'reutilizado')::boolean
+    or not exists(select 1 from public.grupo_usuarios u where u.id_grupo=diciembre and u.id_usuario=operador::uuid) then
+    raise exception 'El operador no quedó asignado al grupo que creó.';
+  end if;
+  if resultado is distinct from public.sicar_ejecutar(operacion,'group.create',datos) then
+    raise exception 'Un reintento creó otro grupo.';
+  end if;
+  resultado := public.sicar_ejecutar(gen_random_uuid(),'group.create',
+    jsonb_build_object('name','  hUGO NANCHITAL  ','advisor',asesor_ajeno));
+  if (resultado->>'id')::bigint<>diciembre or not (resultado->>'reutilizado')::boolean
+    or (select id_asesor from public.grupos where id=diciembre)<>asesor then
+    raise exception 'El corte abierto no se reutilizó tal cual.';
+  end if;
+
+  venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
+    jsonb_build_object('group',diciembre,'name','Cliente de diciembre','folio','123','date','2026-12-08','amount',100))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+    'group',diciembre,'sale',venta,'version',null,'tipo','Especial','aplicado','100','method','Efectivo','pago','100'));
+  perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',diciembre,'cash',100,'deposit',0));
+
+  resultado := public.sicar_ejecutar(gen_random_uuid(),'group.create',datos);
+  enero := (resultado->>'id')::bigint;
+  if enero=diciembre or (resultado->>'reutilizado')::boolean then
+    raise exception 'El nuevo corte reutilizó el ID cerrado.';
+  end if;
+  if not exists(select 1 from public.grupos where id=diciembre and not abierto and cerrado_en is not null)
+    or not exists(select 1 from public.arqueos where id_grupo=diciembre and importe_corte=100) then
+    raise exception 'El corte anterior perdió su cierre o su importe.';
+  end if;
+  if exists(select 1 from public.ventas where folio='AJENO') then
+    raise exception 'El operador pudo leer ventas ajenas.';
+  end if;
+
+  venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
+    jsonb_build_object('group',enero,'name','Cliente de enero','folio','123','date','2027-01-08','amount',200))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+    'group',enero,'sale',venta,'version',null,'tipo','Especial','aplicado','200','method','Efectivo','pago','200'));
+  perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',enero,'cash',200,'deposit',0));
+  if (select count(*) from public.arqueos where id_grupo in(diciembre,enero))<>2
+    or (select pago_cliente from public.cobranzas where id_grupo=diciembre)<>100
+    or (select pago_cliente from public.cobranzas where id_grupo=enero)<>200
+    or (select importe_corte from public.arqueos where id_grupo=enero)<>200 then
+    raise exception 'Se mezclaron cobros o arqueos de los dos cortes.';
+  end if;
+end;
+$$;
+rollback;

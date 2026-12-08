@@ -48,3 +48,14 @@ test('El alta de grupo solo presenta nombre y asesor',()=>{
  a.run("commitCommand('group.create',{name:'Grupo nuevo',advisor:'demo-advisor'})");
  assert.equal(a.run('ledger.groups.at(-1).special'),false);
 });
+
+test('El operador puede abrir el formulario de grupo y elegir un grupo autorizado',()=>{
+ const a=start();
+ a.run("window.AmorRemote={live:true,admin:false};page='grupos';render()");
+ assert.match(a.node('main').innerHTML,/Nuevo grupo/);
+ assert.match(a.node('main').innerHTML,/Usar grupo/);
+ assert.doesNotMatch(a.node('main').innerHTML,/Nuevo asesor|Comisión especial/);
+ a.run("selectWorkGroup(3);page='nuevaVenta';render()");
+ assert.match(a.node('main').innerHTML,/<option value="3" selected>/);
+ assert.throws(()=>a.run('selectWorkGroup(999)'),/Selecciona un grupo abierto/);
+});

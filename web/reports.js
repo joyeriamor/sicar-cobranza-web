@@ -65,7 +65,7 @@ function detailedReportsView(){
   return head('Reportes','Consulta movimientos por grupo, asesor, fecha, cliente o folio.')
     +`<section class="panel report-card"><form id="report-filters"><div class="form-grid">
       <label>Reporte<select name="kind">${options(Object.entries(reportTitles),r.kind)}</select></label>
-      <label>Grupo<select name="group"><option value="">Todos</option>${options(ledger.groups.map(g=>[g.id,g.name]),r.group)}</select></label>
+      <label>Grupo<select name="group"><option value="">Todos</option>${options(ledger.groups.map(g=>[g.id,groupCaption(g)]),r.group)}</select></label>
       <label>Asesor<select name="advisor"><option value="">Todos</option>${options(ledger.advisors.map(a=>[a.id,a.name]),r.advisor)}</select></label>
       <label>Estado<select name="status"><option value="">Todos</option>${options(reportStatus(r.kind).map(s=>[s,s]),r.status)}</select></label>
       <label>Desde<input name="from" type="date" value="${esc(r.from)}"></label><label>Hasta<input name="to" type="date" value="${esc(r.to)}"></label>

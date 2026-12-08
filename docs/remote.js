@@ -61,11 +61,14 @@
     ledger = next;
     payments = ledger.payments;
     syncCatalogs();
+    if(resetFilters||!ledger.groups.some(g=>g.id===activeGroupId&&g.open)){
+      activeGroupId=ledger.groups.find(g=>g.open)?.id??null;
+    }
     if (resetFilters) {
       query = '';
       routeFilter = '';
       statusFilter = '';
-      cutGroup = ledger.groups[0]?.id;
+      cutGroup = activeGroupId??ledger.groups[0]?.id;
     }
     render();
   }
