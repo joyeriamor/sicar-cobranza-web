@@ -13,6 +13,7 @@
 .codex/
 .agents/
 generated_images/
+/referencia_exe/
 node_modules/
 __pycache__/
 amor-preview.html
