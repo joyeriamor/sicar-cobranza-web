@@ -1,5 +1,6 @@
 'use strict';
 const icons={resumen:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',rutas:'<path d="M8 6h8M6 8v8m2 2h8m2-2V8"/><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',ventas:'<path d="M5 7h14l1 14H4L5 7Z"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/>',cobranza:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-5 5h2"/>',abonos:'<circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/>',comisiones:'<circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/><path d="m5 19 14-14"/>',arqueos:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2m4 0h2m-8 4h2m4 0h2"/>',reportes:'<path d="M5 21V3h10l4 4v14H5Z"/><path d="M14 3v5h5M8 17v-3m4 3v-5m4 5v-7"/>',configuracion:'<circle cx="12" cy="12" r="4"/><path d="m9 3 6 0 1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Z"/>'};
+icons.garantias='<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/>';
 const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[k]||icons.resumen}</svg>`;
 const sections={resumen:'Resumen',rutas:'Rutas',grupos:'Grupos y asesores',importar:'Importar ventas',movimientos:'Operaciones',cobranza:'Cobranza',abonos:'Abonos',comisiones:'Comisiones',bonos:'Bonos',arqueos:'Arqueos',reportes:'Reportes',auditoria:'Historial de operaciones',configuracion:'Configuración',usuarios:'Administración'};
 const routeNames=['Minatitlán Centro','Coatzacoalcos','Cosoleacaque','Jáltipan','Acayucan','Nanchital','Agua Dulce','Las Choapas','Oteapan','Chinameca'];
@@ -15,6 +16,10 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const normalize=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const paid=s=>operationFor(s)?.pagoCliente||0;
 const balance=s=>s.cancelledOn?0:operationFor(s)?.saldo??s.amount;
+function stateBadge(state){
+ const tone={Pendiente:'pendiente',Liquidado:'liquidado',Cancelado:'cancelled','Con abonos':'gray'};
+ return `<span class="pill ${tone[state]||'gray'}">${esc(state)}</span>`;
+}
 const status=s=>s.cancelledOn?'Cancelado':balance(s)===0?'Liquidado':paid(s)>0?'Con abonos':'Pendiente';
 const initials=s=>String(s).trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('');
 const routeLabel=sale=>{
@@ -23,7 +28,6 @@ const routeLabel=sale=>{
  return group&&advisor?.routeNumber?`${group} · Ruta ${advisor.routeNumber}`:group||advisorCaption(advisor)||'Sin grupo asignado';
 };
 const liveMode=()=>!!window.AmorRemote?.live;
-const today=()=>new Date().toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'});
 const withinCollectionDates=s=>page!=='cobranza'||(!collectionFrom&&!collectionTo)||
   (s.date&&(!collectionFrom||s.date>=collectionFrom)&&(!collectionTo||s.date<=collectionTo));
 const filtered=()=>workSales().filter(s=>(!query||normalize(s.name+' '+s.folio).includes(normalize(query)))&&(routeFilter===''||s.route===Number(routeFilter))&&(!statusFilter||status(s)===statusFilter)&&withinCollectionDates(s));
@@ -59,15 +63,90 @@ function updateCollectionDates(from,to){
  collectionTo=to;
  refreshTable();
 }
-function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong><small>${esc(routeLabel(s))}</small></div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td><td><span class="pill ${s.cancelledOn?'cancelled':balance(s)===0?'liquidado':paid(s)>0?'gray':''}">${status(s)}</span></td><td>${s.cancelledOn?'—':`<button class="table-action" data-pay="${s.id}">${operationFor(s)?'Ver cobro ↗':'Registrar cobro ↗'}</button>`}</td></tr>`).join('');}
+function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong><small>${esc(routeLabel(s))}</small></div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td><td>${stateBadge(status(s))}</td><td>${s.cancelledOn?'—':`<button class="table-action" data-pay="${s.id}">${operationFor(s)?'Ver cobro ↗':'Registrar cobro ↗'}</button>`}</td></tr>`).join('');}
 function table(list){return `<div class="table-scroll"><table><thead><tr><th>CLIENTE / RUTA</th><th>FOLIO</th>${page==='cobranza'?'<th>FECHA DE VENTA</th>':''}<th>VENTA</th><th>SALDO</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>${rows(list)}</tbody></table>${list.length?'':'<div class="empty">No hay ventas que coincidan con estos filtros.</div>'}</div>`;}
 function routeTitle(index){
  if(!liveMode())return 'Ruta '+String(index+1).padStart(2,'0');
  const group=ledger.groups[index],advisor=ledger.advisors.find(a=>a.id===group?.advisor);
  return advisor?.routeNumber?'Ruta '+advisor.routeNumber:'Ruta sin asignar';
 }
-function routeList(){return `<div class="panel"><div class="panel-head"><div><h2>Tus rutas</h2><p class="muted">Saldo pendiente por ruta</p></div><span class="pill green">${ledger.groups.length} rutas</span></div><div class="route-list">${routeNames.slice(0,4).map((r,i)=>`<a href="#cobranza" class="route-row" data-route="${i}"><span class="route-symbol">⌁</span><span class="route-label"><b>${esc(r)}</b><small>${esc(routeTitle(i))}</small></span><span class="route-total money">${mxn(sales.filter(s=>s.route===i).reduce((a,s)=>a+balance(s),0))}<small>Ver movimientos ↗</small></span></a>`).join('')}</div><a class="route-footer" href="#rutas">Explorar todas las rutas <span>→</span></a></div>`;}
-function overview(){return head('Cada ruta, bajo control.','Una visión clara de tus ventas, abonos y cobranza.',button('↓ Exportar resumen','export','secondary')+button('<span>＋</span> Registrar cobro','payment'))+`<section class="welcome"><div><h2>Todo conectado. Todo más sencillo.</h2><p>Organiza tus rutas y consulta cada movimiento desde una sola plataforma, estés donde estés.</p></div><img class="brand-logo welcome-logo" src="amor-color.webp" width="711" height="684" alt="Joyería Amor de los Dos"></section>`+stats()+`<div class="content-grid"><section class="panel"><div class="panel-head"><div><h2>Seguimiento de cobranza</h2><p class="muted">${liveMode()?'Ventas disponibles':'Ventas de ejemplo'} · ${today()}</p></div><a class="text-link" href="#cobranza">Ver todas ↗</a></div>${filterBar()}<div id="table-container">${table(filtered().slice(0,6))}</div><div class="panel-foot"><span id="row-count">${Math.min(6,filtered().length)} de ${filtered().length} ventas</span><span>Importes en MXN</span></div></section><div class="aside-stack">${routeList()}<article class="insight"><p class="eyebrow">UNA OPERACIÓN MÁS ÁGIL</p><h3>La información que necesitas, a la mano.</h3><p>Consulta tus movimientos y descarga un resumen para revisar tu operación.</p><a href="#reportes" class="button gold">Explorar reportes <span>↗</span></a></article></div></div><div class="section-heading"><h2>Accesos rápidos</h2><span class="muted">Hecho para tu día a día</span></div><div class="quick-actions">${[['＋','Registrar un abono','Captura modalidad, devolución y pago','payment'],['⌁','Consultar mis rutas','Visualiza tus grupos de trabajo','rutas'],['↓','Descargar movimientos',liveMode()?'Descarga tus datos de operación':'Obtén tus datos de demostración','export']].map(([symbol,title,desc,action])=>`<button class="quick" data-action="${action}"><span class="quick-symbol">${symbol}</span><span><b>${title}</b><small>${desc}</small></span><span class="arrow">↗</span></button>`).join('')}</div>`;}
+function monthlyOverview(now=new Date()){
+ const {from,to}=reportMonth(now);
+ const inMonth=date=>date>=from&&date<=to;
+ const cents=amount=>Math.round(Number(amount??0)*100);
+ const firstDay=new Date(from+'T12:00:00Z').getUTCDay();
+ const lastDay=Number(to.slice(-2));
+ const firstSunday=7-(firstDay+6)%7;
+ const weeks=[];
+ for(let start=1;start<=lastDay;){
+  const end=Math.min(start===1?firstSunday:start+6,lastDay);
+  weeks.push({start,end,cents:0});
+  start=end+1;
+ }
+ const saleDates=new Map(sales.map(s=>[s.id,s.date]));
+ const salesWithPayments=new Set(ledger.payments.map(p=>p.sale));
+ const cashMovements=[...ledger.payments];
+ for(const operation of ledger.operations){
+  if(!AmorRules.informativos.includes(operation.tipo)&&!salesWithPayments.has(operation.sale)&&operation.pagoCliente){
+   cashMovements.push({sale:operation.sale,amount:operation.pagoCliente,date:operation.date});
+  }
+ }
+ let collected=0,previousSales=0;
+ for(const payment of cashMovements){
+  const date=reportDate(payment.date);
+  if(!inMonth(date))continue;
+  const amount=cents(payment.amount),saleDate=saleDates.get(payment.sale);
+  collected+=amount;
+  if(saleDate&&saleDate<from)previousSales+=amount;
+  const day=Number(date.slice(-2));
+  weeks.find(week=>day<=week.end).cents+=amount;
+ }
+ const guaranteeEntries=[
+  ...ledger.differences.filter(d=>normalize(d.tipo)==='garantia').map(d=>({date:d.date,amount:d.amount})),
+  ...ledger.operations.filter(o=>normalize(o.tipo)==='garantia').map(o=>({date:o.date,amount:o.pagoCliente}))
+ ].filter(entry=>inMonth(reportDate(entry.date)));
+ const guarantees=guaranteeEntries.reduce((sum,entry)=>sum+cents(entry.amount),0)/100;
+ const paidRows=reportRows('pagadas').filter(row=>inMonth(row.date));
+ const closed=ledger.groups.filter(g=>inMonth(reportDate(g.closedAt)))
+  .sort((a,b)=>Date.parse(b.closedAt)-Date.parse(a.closedAt)||b.id-a.id);
+ return {from,to,collected:collected/100,previousSales:previousSales/100,weeks,guarantees,
+  guaranteeCount:guaranteeEntries.length,commissions:totalPaidCommissions(paidRows),commissionCount:paidRows.length,closed};
+}
+
+function overview(now=new Date()){
+ const m=monthlyOverview(now);
+ const month=new Date(m.to+'T12:00:00Z').toLocaleDateString('es-MX',{month:'long',year:'numeric',timeZone:'America/Mexico_City'});
+ const indicators=[
+  ['Cobranza recibida',mxn(m.collected),'cobranza',mxn(m.previousSales)+' de ventas de meses anteriores'],
+  ['Cortes cerrados',m.closed.length,'arqueos','Grupos que cerraron su corte este mes'],
+  ['Garantías registradas',mxn(m.guarantees),'garantias',`${m.guaranteeCount} ${m.guaranteeCount===1?'movimiento':'movimientos'} · Importe aplicado u otorgado`],
+  ['Comisiones pagadas',mxn(m.commissions),'comisiones',`${m.commissionCount} ${m.commissionCount===1?'pago registrado':'pagos registrados'}`]
+ ];
+ const peak=Math.max(1,...m.weeks.map(week=>Math.abs(week.cents)));
+ return head('Resumen del mes',`Del 1 al ${Number(m.to.slice(-2))} de ${month}`,
+  '<a href="#cobranza" class="button primary">Ir a Cobranza</a>')
+  +`<section class="stats dashboard-stats" aria-label="Indicadores del mes">${indicators.map(([label,value,icon,detail],index)=>`
+   <article class="stat dashboard-stat${index===0?' dashboard-primary':''}">
+    <div class="stat-top"><h2>${label}</h2><span class="stat-icon">${svg(icon)}</span></div>
+    <strong class="stat-value money">${value}</strong><p class="stat-note">${detail}</p>
+    ${icon==='comisiones'?'<a class="text-link" href="#comisiones-pagadas?periodo=mes">Consultar pagos</a>':''}
+   </article>`).join('')}</section>
+   <div class="dashboard-panels">
+    <section class="panel"><div class="panel-head"><h2>Cobranza por semana</h2></div>
+     <ul class="dashboard-list dashboard-weeks">${m.weeks.map(({start,end,cents})=>`<li>
+      <span>${end===start?`Día ${start}`:`${start} al ${end}`}</span>
+      <span class="dashboard-track" aria-hidden="true"><span class="${cents<0?'dashboard-negative':''}" style="--bar-width:${100*Math.abs(cents)/peak}%"></span></span>
+      <strong class="money">${mxn(cents/100)}</strong>
+     </li>`).join('')}</ul>
+    </section>
+    <section class="panel"><div class="panel-head"><h2>Últimos cortes del mes</h2><a class="text-link" href="#arqueos">Ver arqueos</a></div>
+     ${m.closed.length?`<ul class="dashboard-list dashboard-cuts">${m.closed.slice(0,5).map(g=>`<li>
+      <div><strong>${esc(g.name)}</strong><small>${esc(groupDate(g.closedAt))}</small></div>
+      <button type="button" class="table-action" data-cut="${g.id}" aria-label="Ver corte de ${esc(g.name)}">Ver corte</button>
+     </li>`).join('')}</ul>`:'<p class="empty">Todavía no hay cortes cerrados este mes.</p>'}
+    </section>
+   </div>`;
+}
 function routes(){return head('Tus rutas','Tus grupos, una sola vista. Elige una para consultar sus ventas.')+`<div class="route-grid">${routeNames.map((r,i)=>{const list=sales.filter(s=>s.route===i);return `<article class="panel route-card"><div class="route-card-top"><span class="eyebrow">${esc(routeTitle(i))}</span><span class="pill gray">${liveMode()?(ledger.groups[i]?.open?'Abierto':'Cerrado'):'Demostración'}</span></div><h3>${esc(r)}</h3><p class="muted">Ventas y seguimiento de cobranza</p><div class="route-summary"><span>Ventas<strong>${list.length}</strong></span><span>Saldo pendiente<strong class="money">${mxn(list.reduce((a,s)=>a+balance(s),0))}</strong></span></div><button class="button secondary" data-route="${i}">Ver cobranza de la ruta <span>↗</span></button></article>`;}).join('')}</div>`;}
 const collectionCount=count=>`${count} ${count===1?'venta encontrada':'ventas encontradas'}`;
 function collection(){
@@ -98,9 +177,9 @@ function render(){
  const views={resumen:overview,rutas:routes,grupos:groupsView,movimientos:auxiliaryView,cobranza:collection,abonos,comisiones:fullCommissionsView,bonos:bonosView,arqueos:cutView,reportes:reports,auditoria:auditView,configuracion:settings};
  document.getElementById('main').innerHTML=page==='importar'?importView():page==='usuarios'?usersView():views[page]();
 }
-function refreshTable(){const list=filtered(),visible=page==='resumen'?list.slice(0,6):list;document.getElementById('table-container').innerHTML=table(visible);document.getElementById('row-count').textContent=page==='resumen'?`${visible.length} de ${list.length} ventas`:collectionCount(list.length);}
+function refreshTable(){const list=filtered();document.getElementById('table-container').innerHTML=table(list);document.getElementById('row-count').textContent=collectionCount(list.length);}
 function navigate(){
- const previous=page,hash=location.hash.slice(1);
+ const previous=page,hash=location.hash.slice(1).split('?')[0];
  const next=({ventas:'cobranza',nuevaVenta:'cobranza','comisiones-pagadas':'reportes'})[hash]||hash;
  page=availableSection(next)?next:'resumen';
  if(page==='comisiones'&&previous!=='comisiones')resetCommissionView();

@@ -10,10 +10,17 @@ const reportColumns={
 const reportTitles={cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',pagadas:'Comisiones pagadas',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
 const reportState={kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''};
 function clearReportFilters(){
-  Object.assign(reportState,{kind:location.hash==='#comisiones-pagadas'?'pagadas':'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''});
+  const paidReport=location.hash.split('?')[0]==='#comisiones-pagadas';
+  const range=location.hash==='#comisiones-pagadas?periodo=mes'?reportMonth():{from:'',to:''};
+  Object.assign(reportState,{kind:paidReport?'pagadas':'cobros',group:'',advisor:'',...range,query:'',status:''});
 }
-const reportDate=value=>value?new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}):'';
+const reportDate=value=>!value?'':/^\d{4}-\d{2}-\d{2}$/.test(value)?value:
+  new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'});
 const reportMoment=value=>value?new Date(value).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}):'';
+function reportMonth(now=new Date()){
+  const to=reportDate(now);
+  return {from:to.slice(0,7)+'-01',to};
+}
 const reportStatus=kind=>({cobros:['Pendiente','Con abonos','Liquidado'],comisiones:['Pendiente','Seleccionada','Pagada'],
   cierres:['Cuadrado','Faltante','Sobrante']})[kind]||[];
 
@@ -41,7 +48,7 @@ function reportRows(kind){
     const paidRow=(c,group,origin,concept)=>{
       const date=reportDate(c.paidAt);
       const advisor=groupIndex.get(group)?.advisor||'';
-      return {group,advisor,date,paidAt:c.paidAt,cells:[reportMoment(c.paidAt),
+      return {group,advisor,date,paidAt:c.paidAt,amount:c.amount,cells:[reportMoment(c.paidAt),
         groupIndex.has(group)?groupCaption(groupIndex.get(group)):`#${group}`,advisorIndex.get(advisor)||'',
         origin,c.folio,c.name,concept,c.amount]};
     };
@@ -78,6 +85,9 @@ function reportRows(kind){
     return row(c,[c.report.total,c.totalGastos,c.cash,c.deposit,c.difference,state],state);
   });
 }
+function totalPaidCommissions(rows){
+  return rows.reduce((sum,row)=>sum+AmorRules.centavos(row.amount),0)/100;
+}
 
 function selectReports(){
   const r=reportState;
@@ -90,7 +100,7 @@ function reportsTable(rows){
   const cols=reportColumns[reportState.kind];
   const emphasized={cobros:['Acumulado','Saldo'],cierres:['Importe del corte','Diferencia'],pagadas:['Comisión pagada']}[reportState.kind]||[];
   const cell=(value,column)=>{
-    if(column==='Estado'&&value==='Liquidado')return '<span class="pill liquidado">Liquidado</span>';
+    if(column==='Estado'&&['Liquidado','Pendiente'].includes(value))return stateBadge(value);
     if(typeof value!=='number')return esc(value??'');
     return emphasized.includes(column)?`<strong class="inline-total money">${mxn(value)}</strong>`:mxn(value);
   };
@@ -101,7 +111,7 @@ function reportsTable(rows){
 function detailedReportsView(){
   const r=reportState,rows=selectReports();
   const paymentsReport=r.kind==='pagadas';
-  const paidTotal=paymentsReport?rows.reduce((sum,row)=>sum+AmorRules.centavos(row.cells.at(-1)),0)/100:0;
+  const paidTotal=paymentsReport?totalPaidCommissions(rows):0;
   const options=(list,value)=>list.map(([id,text])=>`<option value="${esc(id)}" ${value===String(id)?'selected':''}>${esc(text)}</option>`).join('');
   return head('Reportes','Consulta movimientos por grupo, asesor, fecha, cliente o folio.')
     +`<section class="panel report-card"><form id="report-filters"><div class="form-grid">
@@ -137,7 +147,7 @@ document.addEventListener('change',event=>{
   if(event.target.form?.id==='report-filters'&&event.target.name==='kind'){
     const data=Object.fromEntries(new FormData(event.target.form));
     if(!Object.hasOwn(reportTitles,data.kind))return;
-    if(location.hash==='#comisiones-pagadas'&&data.kind!=='pagadas')history.replaceState(null,'','#reportes');
+    if(location.hash.split('?')[0]==='#comisiones-pagadas'&&data.kind!=='pagadas')history.replaceState(null,'','#reportes');
     Object.assign(reportState,data,{status:''});render();
   }
 });

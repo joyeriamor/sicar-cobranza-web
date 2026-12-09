@@ -111,6 +111,53 @@ test('Liquidado aparece con el indicador destacado en Cobranza y el reporte',()=
  assert.match(a.run('table([sales[0]])'),/class="pill liquidado">Liquidado/);
  assert.match(a.run("reportsTable(reportRows('cobros'))"),/class="pill liquidado">Liquidado/);
 });
+test('Pendiente aparece resaltado en Cobranza y en el reporte de comisiones',()=>{
+ const a=start();
+ assert.match(a.run('table([sales[0]])'),/class="pill pendiente">Pendiente/);
+ a.run(`ledger.commissions=[{id:'1',group:1,sale:1,tipo:'Especial',amount:120,paid:false}];reportState.kind='comisiones';`);
+ assert.match(a.run("reportsTable(reportRows('comisiones'))"),/class="pill pendiente">Pendiente/);
+});
+test('Resumen usa fechas de movimiento y cierre en México, incluyendo cobros de ventas anteriores',()=>{
+ const a=start();
+ a.run(`
+  sales[0].date='2026-11-30';sales[1].date='2026-12-03';sales[2].date='2026-11-20';
+  ledger.groups[0].closedAt='2026-12-06T23:00:00Z';
+  ledger.groups[1].closedAt='2026-12-01T05:59:00Z';
+  ledger.groups[2].closedAt='2026-12-09T06:00:00Z';
+  ledger.operations=[
+   {sale:1,group:1,tipo:'Consigna',pagoCliente:650,date:'2026-11-30T23:00:00Z'},
+   {sale:2,group:2,tipo:'Garantía',pagoCliente:25.5,date:'2026-12-05T21:00:00Z'},
+   {sale:3,group:3,tipo:'Consigna/PXC',pagoCliente:75,date:'2026-12-07T20:00:00Z'}
+  ];
+  ledger.payments=[
+   {sale:1,amount:300,date:'2026-12-01T05:59:00Z'},
+   {sale:1,amount:400,date:'2026-12-01T06:00:00Z'},
+   {sale:1,amount:-50,date:'2026-12-09T05:59:00Z',correction:true},
+   {sale:1,amount:700,date:'2026-12-09T06:00:00Z'}
+  ];
+  ledger.differences=[
+   {tipo:'Garantía',amount:200,paid:50,date:'2026-12-03T20:00:00Z'},
+   {tipo:'Garantía',amount:900,date:'2026-11-29T20:00:00Z'}
+  ];
+  ledger.commissions=[
+   {id:'1',group:1,folio:'NOV01',name:'Persona A',date:'2026-11-02T20:00:00Z',paid:true,paidAt:'2026-12-02T21:00:00Z',amount:180},
+   {id:'2',group:1,date:'2026-12-06T20:00:00Z',paid:false,amount:250}
+  ];
+  var asOf=new Date('2026-12-08T22:00:00Z'),monthly=monthlyOverview(asOf);
+ `);
+ assert.equal(a.run('monthly.from'),'2026-12-01');
+ assert.equal(a.run('monthly.to'),'2026-12-08');
+ assert.equal(a.run('monthly.collected'),425);
+ assert.equal(a.run('monthly.previousSales'),425);
+ assert.equal(a.run('monthly.weeks.map(w=>w.cents).join()'),'40000,2500');
+ assert.equal(a.run('monthly.closed.map(g=>g.id).join()'),'1');
+ assert.equal(a.run('monthly.guarantees'),225.5);
+ assert.equal(a.run('monthly.commissions'),180);
+ const dashboard=a.run('overview(asOf)');
+ assert.match(dashboard,/Del 1 al 8 de diciembre de 2026/);
+ assert.match(dashboard,/Cortes cerrados/);
+ assert.doesNotMatch(dashboard,/<table|id="table-container"|id="search"/);
+});
 test('Comisiones arranca en el corte activo y filtra atrasadas por folio, grupo y fecha de generación',()=>{
  const a=start();
  a.run(`activeGroupId=1;page='comisiones';
