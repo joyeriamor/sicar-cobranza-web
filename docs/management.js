@@ -164,7 +164,6 @@ function groupsView(){
     <div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>ASESOR</th><th>ESTADO</th><th>APERTURA</th><th>FECHA DE CIERRE</th><th>RENOMBRAR</th><th>CONSULTAR</th></tr></thead>
     <tbody>${entries}</tbody></table></div></section>`;
 }
-function salesEntryView(){return head('Registrar venta','El folio y la fecha identifican cada venta.')+(operatorWorkspace()&&!workGroup()?workPrompt:ledger.groups.some(g=>g.open)?formBox('sale.create','Nueva venta',groupSelect()+field('date','Fecha','date',new Date().toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}))+field('folio','Folio')+field('name','Nombre del cliente')+field('amount','Importe de venta','number','', 'min="0.01" step="0.01"')):'<p class="empty">Abre un grupo para registrar ventas.</p>');}
 const differenceTypes=['PXC','Garantía','Contado','Cartón','REGALO X VTA ESP','REGALO AUTORIZADO','CANCELACION N. CREDITO','DEVOLUCION N. CREDITO','Bono Invitada','Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar','Bono de Casa','Bono en Efectivo'];
 let auxiliaryTab='differences';
 function auxiliaryView(){

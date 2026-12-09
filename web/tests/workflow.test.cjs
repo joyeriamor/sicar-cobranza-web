@@ -9,7 +9,7 @@ function start(storage=new Map()){
  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){},remove(){}},addEventListener(){},querySelector:s=>node(s==='form'?'work-form':s),reset(){},focus(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
  const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelector:node,querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
  const context=vm.createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},location:{hash:''},window:{addEventListener(){},scrollTo(){}},setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout(){},console,Intl,Date,crypto:{randomUUID:()=>String(Math.random())},confirm:()=>true});
- for(const file of ['business-rules.js','workflow.js','management.js','operations.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
+ for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  return {run:s=>vm.runInContext(s,context),node,storage,handlers};
 }
 function capture(a,sale,type,payment,applied='1200'){
@@ -32,15 +32,20 @@ test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el
  assert.equal(a.run('ledger.payments.length'),0);
 });
 test('Application renders all sections without runtime errors',()=>{
- const a=start();for(const section of ['resumen','rutas','grupos','nuevaVenta','movimientos','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
+ const a=start();for(const section of ['resumen','rutas','grupos','importar','movimientos','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
 });
-test('Ventas queda como enlace anterior a Cobranza y el alta sigue en Registrar venta',()=>{
+test('Los enlaces anteriores de ventas llevan a Cobranza y se puede importar el reporte',()=>{
  const a=start();
- a.run("location.hash='#ventas';navigate()");
- assert.equal(a.run('page'),'cobranza');
- assert.doesNotMatch(a.node('nav').innerHTML,/href="#ventas"/);
- assert.match(a.node('nav').innerHTML,/href="#nuevaVenta"/);
- assert.match(a.node('main').innerHTML,/Fecha de venta|FECHA DE VENTA/);
+ for(const section of ['ventas','nuevaVenta']){
+  a.run(`location.hash='#${section}';navigate()`);
+  assert.equal(a.run('page'),'cobranza');
+  assert.match(a.node('main').innerHTML,/Fecha de venta|FECHA DE VENTA/);
+  assert.doesNotMatch(a.node('main').innerHTML,/data-command="sale.create"/);
+ }
+ assert.doesNotMatch(a.node('nav').innerHTML,/href="#(?:ventas|nuevaVenta)"/);
+ assert.match(a.node('nav').innerHTML,/href="#importar"/);
+ a.run("location.hash='#importar';navigate()");
+ assert.match(a.node('main').innerHTML,/id="sales-import"/);
 });
 test('Cobranza filtra por fecha de venta con límites incluidos y exporta la vista filtrada',()=>{
  const a=start();
@@ -105,9 +110,10 @@ test('El inicio del operador pide asesor y solo ofrece sus grupos abiertos',()=>
  assert.doesNotMatch(a.node('work-form').innerHTML,/Coatzacoalcos|Minatitlán/);
  assert.throws(()=>a.run("setWorkspace('demo-advisor',2)"),/ya pertenece a Otro asesor/);
  assert.throws(()=>a.run("setWorkspace('demo-advisor',1)"),/ya no está disponible/);
- a.run("setWorkspace('demo-advisor',3);page='nuevaVenta';render()");
+ a.run("setWorkspace('demo-advisor',3);page='importar';render()");
  assert.equal(a.node('work-dialog').open,false);
  assert.match(a.node('work-context').innerHTML,/Cosoleacaque/);
+ assert.match(a.node('main').innerHTML,/id="sales-import"/);
  assert.match(a.node('main').innerHTML,/name="group" value="3"/);
 });
 
