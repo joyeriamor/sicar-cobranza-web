@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {parseExcelRows,parsePdfLines,dateValue,linesFromPage}=require('../import.js');
+const {read,parseExcelRows,parsePdfLines,dateValue,linesFromPage}=require('../import.js');
 
 test('Importa Ticket de Excel con columnas reordenadas y conserva Público en General',()=>{
   const result=parseExcelRows([
@@ -14,6 +14,38 @@ test('Importa Ticket de Excel con columnas reordenadas y conserva Público en Ge
   ]);
   assert.deepEqual(result.rows,[{date:'2026-12-07',folio:'0101',name:'Público en General',amount:1250.50}]);
   assert.deepEqual(result.issues.map(x=>x.row),['Fila 4','Fila 6','Fila 7']);
+});
+test('Lee el reporte con celdas combinadas vacías, folios con ceros y fórmulas',async t=>{
+  const cell=(value,attributes={})=>({
+    value,...attributes,
+    get master(){return attributes.master??this;},
+    get text(){throw new TypeError("Cannot read properties of null (reading 'toString')");}
+  });
+  const empty=cell(null);
+  const rows=[
+    [empty,cell(null,{master:empty})],[],
+    ['Documento','Fecha de venta','Folio','Cliente','Total'].map(value=>cell(value)),
+    [cell('Ticket'),cell(new Date('2026-12-07T00:00Z')),cell(101,{numFmt:'000000'}),
+      cell({richText:[{text:'Público en '},{text:'General'}]}),cell({formula:'1000+250.5'},{result:1250.5})],
+    [cell('Ticket'),cell('07/12/2026'),cell('0102'),cell('Andrea Ruiz'),cell({formula:'100*2'})],
+    [cell('Factura'),cell('07/12/2026'),cell('0103'),cell('Marta Solís'),cell(200)],
+    [cell('Ticket'),cell('07/12/2026'),cell('0104'),cell('Ana Rivera'),cell(250)],
+    [cell('Ticket'),cell('07/12/2026'),cell('0105'),cell('Rosa Pérez'),cell({formula:'0'},{result:0})]
+  ];
+  const sheet={rowCount:rows.length,columnCount:5,getRow:n=>({findCell:col=>rows[n-1][col-1]})};
+  const book={xlsx:{load:async()=>{}},worksheets:[sheet],properties:{}};
+  const original=globalThis.ExcelJS;
+  t.after(()=>{if(original)globalThis.ExcelJS=original;else delete globalThis.ExcelJS;});
+  globalThis.ExcelJS={Workbook:function(){return book;}};
+  const result=await read({name:'Reporte SICAR.xlsx',size:1,arrayBuffer:async()=>new ArrayBuffer(1)});
+  assert.deepEqual(result.rows,[
+    {date:'2026-12-07',folio:'000101',name:'Público en General',amount:1250.5},
+    {date:'2026-12-07',folio:'0104',name:'Ana Rivera',amount:250}
+  ]);
+  assert.deepEqual(result.issues,[
+    {row:'Fila 5',message:'Falta el valor de Total.'},
+    {row:'Fila 8',message:'Importe inválido.'}
+  ]);
 });
 test('Convierte fecha numérica y diferencia los calendarios de Excel',()=>{
   assert.equal(dateValue(2),'1900-01-01');

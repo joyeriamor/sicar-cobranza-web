@@ -24,7 +24,7 @@
   function record(date,folio,name,amount,date1904) {
     folio = String(folio ?? '').trim();
     name = String(name ?? '').trim();
-    if (!/^\d{1,10}$/.test(folio) || Number(folio)>2147483647) throw new Error('Folio numérico inválido.');
+    if (!/^\d{1,80}$/.test(folio) || Number(folio)>2147483647) throw new Error('Folio numérico inválido.');
     if (name.length < 5 || name.length > 200) throw new Error('Nombre de cliente inválido.');
     if (name !== 'Público en General' && skipWords.some(word => name.includes(word))) {
       throw new Error('Renglón de encabezado o resumen.');
@@ -54,19 +54,37 @@
     return {rows,issues};
   }
 
-  function parseExcelRows(rows, date1904 = false) {
+  function parseExcelRows(rows, date1904 = false, readCell = value => value) {
     let columns;
     const header = rows.slice(0,30).findIndex(row => {
-      if (!row.some(cell => String(cell??'').trim()==='Documento')) return false;
-      columns = headers.map(label => row.findIndex(cell => String(cell??'').toLowerCase().includes(label.toLowerCase())));
+      const labels = row.map(cell => String(readCell(cell)??'').trim().toLowerCase());
+      if (!labels.includes('documento')) return false;
+      columns = headers.map(label => labels.findIndex(value => value.includes(label.toLowerCase())));
       return columns.every(column => column>=0) && new Set(columns).size===headers.length;
     });
     if (header < 0) throw new Error('En la primera hoja deben aparecer Documento, Fecha, Folio, Cliente y Total.');
     return collect(rows.slice(header+1).map((cells,index)=>({cells,label:'Fila '+(header+index+2)})),({cells})=>{
-      const [type,date,folio,name,amount] = columns.map(column=>cells[column]);
-      if (String(type??'').trim() !== 'Ticket') return null;
-      return record(date,folio,name,amount,date1904);
+      if (String(readCell(cells[columns[0]])??'').trim() !== 'Ticket') return null;
+      const values = columns.slice(1).map((column,index)=>readCell(cells[column],headers[index+1]));
+      const missing = values.findIndex(value=>value==null||value==='');
+      if (missing!==-1) throw new Error(`Falta el valor de ${headers[missing+1]}.`);
+      return record(...values,date1904);
     });
+  }
+
+  function excelCellValue(cell, column) {
+    // ExcelJS calls null.toString() for a merged cell whose master is empty.
+    if (!cell || cell.master!==cell) return null;
+    let value = cell.value;
+    if (value?.formula || value?.sharedFormula) value = cell.result;
+    if (Array.isArray(value?.richText)) return value.richText.map(part=>part.text??'').join('');
+    if (value?.hyperlink) return value.text??null;
+    if (value?.error) return null;
+    if (column==='Folio' && Number.isInteger(value) && value>=0) {
+      const format = cell.numFmt?.split(';',1)[0];
+      if (/^0+$/.test(format??'')) return String(value).padStart(format.length,'0');
+    }
+    return value;
   }
 
   function parsePdfLines(lines) {
@@ -120,18 +138,21 @@
     if (/\.xlsx$/i.test(file.name)) {
       const ExcelJS = await loadExcel();
       const book = new ExcelJS.Workbook();
-      await book.xlsx.load(bytes);
-      const sheet = book.worksheets[0];
-      if (!sheet || sheet.rowCount>10000 || sheet.columnCount>128) throw new Error('La primera hoja debe tener hasta 10,000 filas y 128 columnas.');
-      const rows = [];
-      for (let n=1;n<=sheet.rowCount;n++) {
-        const row = sheet.getRow(n);
-        rows.push(Array.from({length:sheet.columnCount},(_,i)=>{
-          const cell = row.getCell(i+1);
-          return cell.value instanceof Date || typeof cell.value==='number' ? cell.value : cell.text;
-        }));
+      try {
+        await book.xlsx.load(bytes);
+      } catch {
+        throw new Error('No se pudo leer el libro. Usa el reporte de SICAR guardado como archivo .xlsx.');
       }
-      return parseExcelRows(rows,book.properties.date1904);
+      const sheet = book.worksheets[0];
+      if (!sheet) throw new Error('El libro de Excel no contiene una hoja de trabajo.');
+      const {rowCount,columnCount} = sheet;
+      if (rowCount>10000 || columnCount>128) throw new Error('La primera hoja debe tener hasta 10,000 filas y 128 columnas.');
+      const rows = [];
+      for (let n=1;n<=rowCount;n++) {
+        const row = sheet.getRow(n);
+        rows.push(Array.from({length:columnCount},(_,i)=>row.findCell(i+1)));
+      }
+      return parseExcelRows(rows,book.properties.date1904,excelCellValue);
     }
     if (!/\.pdf$/i.test(file.name)) throw new Error('Selecciona un Excel .xlsx o un PDF con texto.');
     const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/';
