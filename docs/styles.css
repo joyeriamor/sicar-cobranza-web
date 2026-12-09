@@ -44,3 +44,15 @@ footer{align-items:center}
 .welcome-logo{width:80px}
 }
 @media(max-width:640px){footer{align-items:flex-start}}
+
+.collection-dates{padding:0 18px 14px}
+.collection-dates fieldset{display:flex;align-items:end;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:10px 12px 12px;margin:0;min-width:0}
+.collection-dates legend{padding:0 5px;color:var(--soft-ink);font-weight:600;font-size:12px}
+.collection-dates label{display:grid;gap:4px;color:var(--soft-ink);font-size:11px;flex:0 1 155px;min-width:0}
+.collection-dates input{width:100%;min-width:0}
+.collection-date-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#collection-date-error{color:var(--error);font-size:12px;margin:8px 0 0}
+@media(max-width:560px){
+.collection-dates{padding-inline:12px}
+.collection-dates label{flex:1 1 calc(50% - 5px)}
+}

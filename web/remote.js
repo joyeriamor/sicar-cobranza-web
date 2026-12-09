@@ -71,6 +71,8 @@
       query = '';
       routeFilter = '';
       statusFilter = '';
+      collectionFrom = '';
+      collectionTo = '';
       cutGroup = activeGroupId??ledger.groups[0]?.id;
     }
     render();

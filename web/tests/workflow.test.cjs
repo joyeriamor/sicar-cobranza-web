@@ -32,7 +32,34 @@ test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el
  assert.equal(a.run('ledger.payments.length'),0);
 });
 test('Application renders all sections without runtime errors',()=>{
- const a=start();for(const section of ['resumen','rutas','grupos','nuevaVenta','movimientos','ventas','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
+ const a=start();for(const section of ['resumen','rutas','grupos','nuevaVenta','movimientos','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
+});
+test('Ventas queda como enlace anterior a Cobranza y el alta sigue en Registrar venta',()=>{
+ const a=start();
+ a.run("location.hash='#ventas';navigate()");
+ assert.equal(a.run('page'),'cobranza');
+ assert.doesNotMatch(a.node('nav').innerHTML,/href="#ventas"/);
+ assert.match(a.node('nav').innerHTML,/href="#nuevaVenta"/);
+ assert.match(a.node('main').innerHTML,/Fecha de venta|FECHA DE VENTA/);
+});
+test('Cobranza filtra por fecha de venta con límites incluidos y exporta la vista filtrada',()=>{
+ const a=start();
+ a.run(`page='cobranza';
+  sales[0].date='2026-11-01';sales[1].date='2026-11-30';sales[2].date='2026-12-01';
+  updateCollectionDates('2026-11-01','2026-11-30');`);
+ assert.equal(a.run('filtered().map(s=>s.id).join()'),'1,2');
+ a.run("var exported;csv=(filename,rows)=>{exported=rows;};exportSales()");
+ assert.equal(a.run('exported.slice(1).map(row=>row[0]).join()'),'V-01042,V-01043');
+ a.run("updateCollectionDates('2026-12-01','2026-11-30')");
+ assert.match(a.node('collection-date-error').textContent,/anterior o igual/);
+ assert.equal(a.run('filtered().map(s=>s.id).join()'),'1,2');
+ a.run("updateCollectionDates('2026-11-30','')");
+ assert.equal(a.run('filtered().map(s=>s.id).join()'),'2,3');
+ a.run("updateCollectionDates('','');query='María'");
+ assert.equal(a.run('filtered().map(s=>s.id).join()'),'1');
+ a.run("updateCollectionDates('','2026-11-01');page='resumen';query='';render()");
+ assert.equal(a.run('filtered().length'),20);
+ assert.doesNotMatch(a.node('main').innerHTML,/id="collection-dates"/);
 });
 test('Partial Especial, reload, settlement, commission, no duplicate',()=>{
  const a=start();capture(a,1,'Especial','500');assert.equal(a.run('ledger.payments.length'),1);assert.equal(a.run('ledger.commissions.length'),0);assert.equal(a.run('balance(sales[0])'),700);

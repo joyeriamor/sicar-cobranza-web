@@ -96,6 +96,8 @@ function setWorkspace(advisorId,groupId=null){
  query='';
  routeFilter='';
  statusFilter='';
+ collectionFrom='';
+ collectionTo='';
  if(typeof clearImportPreview==='function')clearImportPreview();
  document.getElementById('work-dialog').close();
  render();
