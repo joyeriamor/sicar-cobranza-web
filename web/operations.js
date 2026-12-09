@@ -47,18 +47,19 @@ function openOperation(id){
   loadOperation();document.getElementById('operation-dialog').showModal();
 }
 function loadOperation(correction=false){
-  correctingOperation=correction===true&&!!window.AmorRemote?.admin;
   activeSale=sales.find(s=>s.id===Number(document.getElementById('op-sale').value));activeOperation=operationFor(activeSale);
   const prior=activeOperation;
   const remote=window.AmorRemote?.live;
   const available=ledger.groups.filter(g=>g.advisor===activeSale.advisor&&g.open&&canWriteInGroup(g.id));
   const group=prior?ledger.groups.find(g=>g.id===prior.group):null;
+  const canCorrect=!!(remote&&group?.open&&canWriteInGroup(group.id));
+  correctingOperation=correction===true&&canCorrect;
   const options=group?[group]:available;
   document.getElementById('op-group-label').hidden=!remote;
   const groupInput=document.getElementById('op-group');
   groupInput.innerHTML=options.map(g=>`<option value="${g.id}" ${g.id===activeGroupId?'selected':''}>${esc(g.name)}</option>`).join('');
   groupInput.disabled=!!prior||operatorWorkspace();
-  document.getElementById('op-correct').hidden=!(remote&&window.AmorRemote.admin&&prior&&group?.open&&!correctingOperation);
+  document.getElementById('op-correct').hidden=!canCorrect||correctingOperation;
   document.getElementById('op-payment-caption').textContent=correctingOperation?'Total acumulado corregido':'Abono de hoy';
   document.getElementById('op-context').textContent=correctingOperation?'La corrección conserva el grupo original y registra la diferencia en el historial.':remote?'Cobranza en Supabase.':'Vista de prueba · Guardado local.';
   document.getElementById('op-save').textContent=correctingOperation?'Guardar corrección':remote?'Guardar cobro':'Guardar cobro de prueba';
@@ -112,7 +113,7 @@ function previewOperation(){
     document.getElementById('op-credit-folio-label').hidden=!showCredit;
     creditField.required=required;
     creditField.readOnly=!required&&!correctingOperation;
-    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir datos, si tu cuenta está habilitada.</p>':''}`;
+    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir los datos.</p>':''}`;
     error.textContent='';save.disabled=false;
   }catch(e){
     error.textContent=e.message;

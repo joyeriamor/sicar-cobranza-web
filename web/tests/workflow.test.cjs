@@ -88,6 +88,35 @@ test('El aviso usa la comisión confirmada por el servidor y solo solicita marca
  assert.match(a.run('avisos[0]'),/\$120\.00/);
  assert.equal(a.node('operation-dialog').open,false);
 });
+test('El operador modifica cobros de su grupo activo mientras el corte esté abierto',async()=>{
+ const a=start();
+ capture(a,1,'Especial','500');
+ a.node('op-sale').value='1';
+ a.node('op-group').value='1';
+ a.run(`var requests=[];
+  window.AmorRemote={live:true,admin:false,async command(action,data){requests.push({action,data});return {id:1};}};
+  ledger.operations[0].revision=3;
+  setWorkspace('demo-advisor',1);
+  loadOperation();`);
+ assert.equal(a.node('op-correct').hidden,false);
+ a.run('loadOperation(true)');
+ assert.equal(a.node('op-type').disabled,false);
+ assert.equal(a.node('op-payment').value,'500');
+ assert.equal(a.node('op-save').textContent,'Guardar corrección');
+ a.node('op-payment').value='400';
+ await a.run('submitRemoteOperation()');
+ assert.equal(a.run('requests[0].action'),'cobro.corregir');
+ assert.equal(a.run('requests[0].data.version'),3);
+ assert.equal(a.run('requests[0].data.group'),1);
+ assert.equal(a.run('requests[0].data.pago'),'400');
+ a.run("setWorkspace('demo-advisor',2);loadOperation(true)");
+ assert.equal(a.node('op-correct').hidden,true);
+ assert.equal(a.run('correctingOperation'),false);
+ a.run("setWorkspace('demo-advisor',1);ledger.groups[0].open=false;loadOperation(true)");
+ assert.equal(a.node('op-correct').hidden,true);
+ assert.equal(a.node('op-save').disabled,true);
+ assert.match(a.node('op-error').textContent,/corte está cerrado/);
+});
 test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el cobro',()=>{
  const a=start();
  a.run("commitCommand('sale.create',{group:1,folio:'31646',name:'Cliente de prueba',date:'2026-11-05',amount:10400});");

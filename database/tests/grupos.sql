@@ -19,15 +19,20 @@ declare
   asesor bigint;
   asesor_ajeno bigint;
   ajeno bigint;
+  venta_ajena bigint;
+  pagador bigint;
+  comision bigint;
   diciembre bigint;
   enero bigint;
   venta bigint;
   sin_cobro bigint;
   operacion uuid := gen_random_uuid();
   reinicio uuid := gen_random_uuid();
+  ajuste uuid := gen_random_uuid();
   datos jsonb;
   importacion jsonb;
   resultado jsonb;
+  correccion jsonb;
 begin
   perform set_config('request.jwt.claim.sub',admin,true);
   asesor := (public.sicar_ejecutar(gen_random_uuid(),'advisor.create','{"name":"Asesor de prueba"}')->>'id')::bigint;
@@ -43,7 +48,10 @@ begin
   end if;
   operacion := gen_random_uuid();
   ajeno := (public.sicar_ejecutar(gen_random_uuid(),'group.create',jsonb_build_object('name','Grupo ajeno','advisor',asesor_ajeno))->>'id')::bigint;
-  perform public.sicar_ejecutar(gen_random_uuid(),'sale.create',jsonb_build_object('group',ajeno,'name','Venta ajena','folio','AJENO','date','2026-12-08','amount',300));
+  venta_ajena := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
+    jsonb_build_object('group',ajeno,'name','Venta ajena','folio','AJENO','date','2026-12-08','amount',300))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
+    jsonb_build_object('group',ajeno,'sale',venta_ajena,'tipo','Especial','aplicado',300,'pago',50,'method','Efectivo'));
 
   perform set_config('request.jwt.claim.sub',operador,true);
   if not exists(select 1 from public.asesores where id=asesor)
@@ -168,6 +176,53 @@ begin
   if not exists(select 1 from public.cobranzas where id_venta=sin_cobro and pago_cliente=748 and saldo=0) then
     raise exception 'La liquidación no conservó el total redondeado del primer abono.';
   end if;
+  correccion := jsonb_build_object('group',enero,'sale',sin_cobro,
+    'version',(select version from public.cobranzas where id_venta=sin_cobro),
+    'tipo','Especial','aplicado',747.50,'pago',700,'method','Efectivo','notes','Pago corregido');
+  resultado := public.sicar_ejecutar(ajuste,'cobro.corregir',correccion);
+  if resultado is distinct from public.sicar_ejecutar(ajuste,'cobro.corregir',correccion)
+    or not exists(select 1 from public.cobranzas where id_venta=sin_cobro and id_grupo=enero and pago_cliente=700 and saldo=48)
+    or not exists(select 1 from public.abonos where id_venta=sin_cobro and monto=-48 and es_correccion)
+    or (select sum(monto) from public.abonos where id_venta=sin_cobro)<>700 then
+    raise exception 'La corrección del operador no conservó el grupo, el historial o el total.';
+  end if;
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',correccion);
+    raise exception 'La corrección aceptó una versión anterior del cobro.';
+  exception when serialization_failure then null; end;
+  correccion := correccion||jsonb_build_object('version',(select version from public.cobranzas where id_venta=sin_cobro));
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',
+      correccion||jsonb_build_object('sale',venta_ajena,'version',0));
+    raise exception 'El operador modificó un cobro de un grupo sin asignación.';
+  exception when insufficient_privilege then null; end;
+  pagador := (public.sicar_ejecutar(gen_random_uuid(),'group.create',
+    jsonb_build_object('name','Otro corte del operador','advisor',asesor))->>'id')::bigint;
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',correccion||jsonb_build_object('group',pagador));
+    raise exception 'El operador corrigió un cobro desde un grupo de trabajo distinto.';
+  exception when insufficient_privilege then null; end;
+
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',correccion||'{"pago":748}'::jsonb);
+  select p.id into strict comision from public.comisiones_pago p join public.cobranzas c on c.id=p.id_cobranza
+    where c.id_venta=sin_cobro;
+  perform public.sicar_ejecutar(gen_random_uuid(),'commission.batch_select',
+    jsonb_build_object('group',pagador,'arrears',true,'selected',true,'ids',jsonb_build_array(comision)));
+  perform public.sicar_ejecutar(gen_random_uuid(),'commission.batch_pay',
+    jsonb_build_object('group',pagador,'arrears',true,'rows',jsonb_build_array(jsonb_build_object('id',comision,'amount',75))));
+  perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',pagador,'cash',0,'deposit',0));
+  correccion := correccion||jsonb_build_object('version',(select version from public.cobranzas where id_venta=sin_cobro),'pago',0);
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',correccion);
+  if not exists(select 1 from public.comisiones_atrasadas where id_grupo=pagador and id_comision_pago=comision and monto=75 and fecha_pago is not null)
+    or not exists(select 1 from public.cobranzas where id_venta=sin_cobro and pago_cliente=0) then
+    raise exception 'Corregir el cobro afectó una comisión pagada en otro corte.';
+  end if;
+  perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',enero,'cash',0,'deposit',0));
+  correccion := correccion||jsonb_build_object('version',(select version from public.cobranzas where id_venta=sin_cobro));
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',correccion);
+    raise exception 'El operador corrigió un cobro después de cerrar el corte.';
+  exception when object_not_in_prerequisite_state then null; end;
   begin
     perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
     raise exception 'El usuario pudo reiniciar los datos.';
