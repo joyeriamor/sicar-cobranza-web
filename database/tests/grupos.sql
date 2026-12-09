@@ -167,6 +167,10 @@ begin
     perform public.sicar_ejecutar(reinicio,'operation.reset','{}');
     raise exception 'Reinició los datos sin confirmación.';
   exception when invalid_parameter_value then null; end;
+  if pg_get_functiondef('app_private.sicar_reiniciar_operacion(uuid,jsonb)'::regprocedure)
+    ~* 'delete from public\.[a-z_]+[[:space:]]*;' then
+    raise exception 'El reinicio contiene un DELETE sin condición.';
+  end if;
   perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
   if exists(select 1 from public.grupos union all select 1 from public.ventas union all select 1 from public.inasistencias_corte)
     or not exists(select 1 from public.asesores where id=asesor and numero_ruta='007')
