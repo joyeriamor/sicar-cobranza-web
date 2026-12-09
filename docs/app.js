@@ -70,12 +70,21 @@ function attendanceGroup(sale){
 }
 function saleActions(sale){
  if(sale.cancelledOn)return '—';
- const collect=`<button class="table-action" data-pay="${sale.id}">${operationFor(sale)?'Ver cobro ↗':'Registrar cobro ↗'}</button>`;
- if(page!=='cobranza'||balance(sale)<=0||!attendanceGroup(sale))return collect;
- const action=absenceInGroup(sale,attendanceGroup(sale)?.id)?'Quitar «No llegó»':'Marcar «No llegó»';
- return `<div class="commission-actions">${collect}<button class="table-action" data-attendance="${sale.id}">${action}</button></div>`;
+ const operation=operationFor(sale);
+ const collect=`<button class="table-action" data-pay="${sale.id}">${operation?'Ver cobro ↗':'Registrar cobro ↗'}</button>`;
+ if(page!=='cobranza')return collect;
+ const actions=[collect];
+ if(canCorrectOperation(operation))actions.push(`<button class="table-action" data-edit-cobro="${sale.id}">Modificar cobro</button>`);
+ const group=balance(sale)>0&&attendanceGroup(sale);
+ if(group){
+  const action=absenceInGroup(sale,group.id)?'Quitar «No llegó»':'Marcar «No llegó»';
+  actions.push(`<button class="table-action" data-attendance="${sale.id}">${action}</button>`);
+ }
+ return actions.length>1?`<div class="commission-actions">${actions.join('')}</div>`:collect;
 }
 document.addEventListener('click',async event=>{
+ const edit=event.target.closest('[data-edit-cobro]');
+ if(edit){openOperation(edit.dataset.editCobro,true);return;}
  const button=event.target.closest('[data-attendance]');
  if(!button||button.disabled)return;
  const sale=sales.find(s=>s.id===Number(button.dataset.attendance));

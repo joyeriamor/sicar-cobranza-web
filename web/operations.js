@@ -20,9 +20,14 @@ function saveLedger(next){
   payments=ledger.payments;
 }
 const operationFor=s=>s&&ledger.operations.find(o=>o.sale===s.id);
+function canCorrectOperation(operation){
+  if(!operation||!window.AmorRemote?.live)return false;
+  const group=ledger.groups.find(g=>g.id===operation.group);
+  return !!group?.open&&canWriteInGroup(group.id);
+}
 function operationDialog(){
   if(document.getElementById('operation-dialog'))return;
-  document.body.insertAdjacentHTML('beforeend',`<dialog id="operation-dialog" class="operation-dialog"><form id="operation-form"><div class="dialog-head"><div><p class="eyebrow">COBRANZA Y DEVOLUCIONES</p><h2>Registrar cobro</h2></div><button type="button" class="icon-button" data-close-operation aria-label="Cerrar">✕</button></div><p class="muted" id="op-context"></p><label>Venta<select id="op-sale" required></select></label><label id="op-group-label">Grupo / corte<select id="op-group"></select></label><div class="form-grid"><label>Modalidad<select id="op-type">${AmorRules.tipos.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label><label>Nota de crédito<input id="op-note" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-applied-label">Monto aplicado<input id="op-applied" type="number" min="0" step="0.01" value="0" required></label><label id="op-exchange-label">Pase por cambio<input id="op-exchange" type="number" min="0" step="0.01" value="0" required></label></div><div id="op-mixed" class="form-grid"><label>Total Consigna<input id="op-consigna" type="number" min="0" step="0.01" value="0" required></label><label>Total Especial<input id="op-special" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-payment-label"><span id="op-payment-caption">Abono de hoy</span><input id="op-payment" type="number" min="0" step="0.01" placeholder="Sugerir liquidación inicial"></label><label>Forma de pago<select id="op-method"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></label></div><label id="op-credit-folio-label" hidden>Folio de la nota de crédito<input id="op-credit-folio" maxlength="80" autocomplete="off"></label><label>Observaciones<textarea id="op-notes" maxlength="300"></textarea></label><div id="op-result" aria-live="polite"></div><p id="op-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-close-operation>Cancelar</button><button type="button" class="button secondary" id="op-correct" hidden>Modificar cobro</button><button type="submit" class="button primary" id="op-save">Guardar cobro</button></div></form></dialog>`);
+  document.body.insertAdjacentHTML('beforeend',`<dialog id="operation-dialog" class="operation-dialog"><form id="operation-form"><div class="dialog-head"><div><p class="eyebrow">COBRANZA Y DEVOLUCIONES</p><h2 id="op-title">Registrar cobro</h2></div><button type="button" class="icon-button" data-close-operation aria-label="Cerrar">✕</button></div><p class="muted" id="op-context"></p><button type="button" class="button secondary" id="op-correct" hidden>Modificar cobro</button><label>Venta<select id="op-sale" required></select></label><label id="op-group-label">Grupo / corte<select id="op-group"></select></label><div class="form-grid"><label>Modalidad<select id="op-type">${AmorRules.tipos.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label><label>Nota de crédito<input id="op-note" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-applied-label">Monto aplicado<input id="op-applied" type="number" min="0" step="0.01" value="0" required></label><label id="op-exchange-label">Pase por cambio<input id="op-exchange" type="number" min="0" step="0.01" value="0" required></label></div><div id="op-mixed" class="form-grid"><label>Total Consigna<input id="op-consigna" type="number" min="0" step="0.01" value="0" required></label><label>Total Especial<input id="op-special" type="number" min="0" step="0.01" value="0" required></label></div><div class="form-grid"><label id="op-payment-label"><span id="op-payment-caption">Abono de hoy</span><input id="op-payment" type="number" min="0" step="0.01" placeholder="Sugerir liquidación inicial" aria-describedby="op-payment-help"><small id="op-payment-help" class="muted" hidden>Escribe 0 si el cliente no hizo ningún pago.</small></label><label>Forma de pago<select id="op-method"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option></select></label></div><label id="op-credit-folio-label" hidden>Folio de la nota de crédito<input id="op-credit-folio" maxlength="80" autocomplete="off"></label><label>Observaciones<textarea id="op-notes" maxlength="300"></textarea></label><div id="op-result" aria-live="polite"></div><p id="op-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-close-operation>Cancelar</button><button type="submit" class="button primary" id="op-save">Guardar cobro</button></div></form></dialog>`);
   document.getElementById('operation-form').addEventListener('input',previewOperation);
   document.getElementById('op-sale').addEventListener('change',loadOperation);
   document.getElementById('op-type').addEventListener('change',previewOperation);
@@ -35,16 +40,18 @@ function operationDialog(){
   document.getElementById('operation-form').addEventListener('submit',submitOperation);
 }
 let activeSale,activeOperation,correctingOperation=false;
-function openOperation(id){
+function openOperation(id,correction=false){
   if(workSales().find(s=>s.id===Number(id))?.cancelledOn){toast('Este folio está cancelado.');return;}
   const list=workSales().filter(s=>!s.cancelledOn);
   if(!list.length){toast('No hay ventas disponibles para registrar cobros.');return;}
-  if(operatorWorkspace()&&!workGroup()&&!operationFor(list.find(s=>s.id===Number(id)))){openWorkspace();return;}
+  const requested=list.find(s=>s.id===Number(id));
+  if(correction&&!canCorrectOperation(operationFor(requested))){toast('Selecciona un cobro de tu corte abierto.');return;}
+  if(operatorWorkspace()&&!workGroup()&&!operationFor(requested)){openWorkspace();return;}
   operationDialog();
-  const selected=list.find(s=>s.id===Number(id))||list.find(s=>!operationFor(s)||balance(s)>0)||list[0];
+  const selected=requested||list.find(s=>!operationFor(s)||balance(s)>0)||list[0];
   document.getElementById('operation-form').reset();
   document.getElementById('op-sale').innerHTML=list.map(s=>`<option value="${s.id}" ${s===selected?'selected':''}>${esc(s.name)} · ${esc(s.folio)} · ${mxn(s.amount)}</option>`).join('');
-  loadOperation();document.getElementById('operation-dialog').showModal();
+  loadOperation(correction);document.getElementById('operation-dialog').showModal();
 }
 function loadOperation(correction=false){
   activeSale=sales.find(s=>s.id===Number(document.getElementById('op-sale').value));activeOperation=operationFor(activeSale);
@@ -52,7 +59,7 @@ function loadOperation(correction=false){
   const remote=window.AmorRemote?.live;
   const available=ledger.groups.filter(g=>g.advisor===activeSale.advisor&&g.open&&canWriteInGroup(g.id));
   const group=prior?ledger.groups.find(g=>g.id===prior.group):null;
-  const canCorrect=!!(remote&&group?.open&&canWriteInGroup(group.id));
+  const canCorrect=canCorrectOperation(prior);
   correctingOperation=correction===true&&canCorrect;
   const options=group?[group]:available;
   document.getElementById('op-group-label').hidden=!remote;
@@ -60,7 +67,11 @@ function loadOperation(correction=false){
   groupInput.innerHTML=options.map(g=>`<option value="${g.id}" ${g.id===activeGroupId?'selected':''}>${esc(g.name)}</option>`).join('');
   groupInput.disabled=!!prior||operatorWorkspace();
   document.getElementById('op-correct').hidden=!canCorrect||correctingOperation;
-  document.getElementById('op-payment-caption').textContent=correctingOperation?'Total acumulado corregido':'Abono de hoy';
+  document.getElementById('op-title').textContent=correctingOperation?'Modificar cobro':prior?'Ver cobro':'Registrar cobro';
+  document.getElementById('op-payment-caption').textContent=correctingOperation?'Total pagado corregido':'Abono de hoy';
+  document.getElementById('op-payment-help').hidden=!correctingOperation;
+  document.getElementById('op-payment').placeholder=correctingOperation?'Importe realmente pagado':prior?'Importe del nuevo abono':'Sugerir liquidación inicial';
+  document.getElementById('op-payment').disabled=!!prior&&prior.saldo===0&&!correctingOperation;
   document.getElementById('op-context').textContent=correctingOperation?'La corrección conserva el grupo original y registra la diferencia en el historial.':remote?'Cobranza en Supabase.':'Vista de prueba · Guardado local.';
   document.getElementById('op-save').textContent=correctingOperation?'Guardar corrección':remote?'Guardar cobro':'Guardar cobro de prueba';
   document.getElementById('op-type').value=prior?.tipo||'Consigna';
@@ -97,7 +108,9 @@ function previewOperation(){
   document.getElementById('op-applied-label').hidden=!['Especial','Contado','Garantía','PXC','Bono'].includes(t);
   document.getElementById('op-exchange-label').hidden=t!=='Consigna/PXC';
   document.getElementById('op-mixed').hidden=t!=='Especial/Consigna';
-  document.getElementById('op-payment-label').hidden=!AmorRules.conAbonos.includes(t)||t==='Especial/Consigna';
+  const acceptsPayment=AmorRules.conAbonos.includes(t)&&t!=='Especial/Consigna';
+  document.getElementById('op-payment-label').hidden=!acceptsPayment;
+  document.getElementById('op-payment').required=correctingOperation&&acceptsPayment;
   document.getElementById('op-note').disabled=['Garantía','PXC','Bono'].includes(t);
   const error=document.getElementById('op-error'),save=document.getElementById('op-save');
   try{
@@ -114,7 +127,7 @@ function previewOperation(){
     creditField.required=required;
     creditField.readOnly=!required&&!correctingOperation;
     document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir los datos.</p>':''}`;
-    error.textContent='';save.disabled=false;
+    error.textContent='';save.disabled=!!activeOperation&&activeOperation.saldo===0&&!correctingOperation;
   }catch(e){
     error.textContent=e.message;
     document.getElementById('op-credit-folio-label').hidden=true;
@@ -191,8 +204,13 @@ async function submitRemoteOperation(){
     const group=Number(document.getElementById('op-group').value);
     if(!canWriteInGroup(group))throw new Error('Selecciona este grupo como grupo de trabajo para registrar cobros.');
     const data=operationInput();
-    const creditNoteFolio=readCreditFolio(AmorRules.validarRegistro(data));
-    if(correction&&!confirm('¿Guardar la corrección? Un cambio de modalidad o un pago corregido a cero puede sustituir la comisión anterior.'))return;
+    const preview=AmorRules.validarRegistro(data);
+    const creditNoteFolio=readCreditFolio(preview);
+    const leavesPending=correction&&previous.pagoCliente>0&&preview.pagoCliente===0&&preview.saldo>0;
+    const question=leavesPending
+      ?`¿Corregir a $0.00 el pago del folio ${sale.folio} y dejarlo pendiente con un saldo de ${mxn(preview.saldo)}?`
+      :'¿Guardar la corrección? Un cambio de modalidad o un pago corregido a cero puede sustituir la comisión anterior.';
+    if(correction&&!confirm(question))return;
     save.disabled=true;
     dialog.dataset.saving='true';
     const result=await window.AmorRemote.command(correction?'cobro.corregir':'cobro.guardar',{
@@ -203,8 +221,10 @@ async function submitRemoteOperation(){
     });
     dialog.close();
     if(result.regalo){toast('Regalo confirmado sin movimiento financiero.');return;}
-    const notice=correction?'Corrección guardada.':'Cobro guardado.';
     const cobro=operationFor(sale);
+    const notice=leavesPending&&cobro?.pagoCliente===0&&cobro.saldo>0
+      ?`Folio pendiente. Saldo ${mxn(cobro.saldo)}.`
+      :correction?'Corrección guardada.':'Cobro guardado.';
     if(!correction)printCollectionTicket(sale,cobro,cobro?.pagoCliente-(previous?.pagoCliente??0));
     const commission=(!correction||previous?.tipo===cobro?.tipo)?confirmSettlementCommission(sale,cobro):null;
     if(!commission){toast(notice);return;}

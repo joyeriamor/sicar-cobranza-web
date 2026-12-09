@@ -117,6 +117,44 @@ test('El operador modifica cobros de su grupo activo mientras el corte esté abi
  assert.equal(a.node('op-save').disabled,true);
  assert.match(a.node('op-error').textContent,/corte está cerrado/);
 });
+test('Modificar cobro vuelve pendiente una Consigna registrada por error al capturar cero',async()=>{
+ const a=start();
+ a.run("Object.assign(sales[0],{amount:6962,folio:'AND31684',advisor:'demo-advisor'});");
+ capture(a,1,'Consigna','679','0','NC-PRUEBA');
+ a.run(`var requests=[],prompts=[];
+  confirm=message=>{prompts.push(message);return true;};
+  Object.assign(ledger.operations[0],{pagoCliente:679,nota:5917,saldo:0,revision:4});
+  window.AmorRemote={live:true,admin:false,async command(action,data){
+   requests.push({action,data});
+   Object.assign(ledger.operations[0],{pagoCliente:0,saldo:679,creditNoteFolio:null});
+   return {id:1};
+  }};
+  setWorkspace('demo-advisor',1);page='cobranza';`);
+ a.node('op-sale').value='1';
+ a.node('op-group').value='1';
+ assert.match(a.run('saleActions(sales[0])'),/data-edit-cobro="1">Modificar cobro/);
+ a.run('openOperation(1)');
+ assert.equal(a.node('op-payment-caption').textContent,'Abono de hoy');
+ assert.equal(a.node('op-payment').disabled,true);
+ assert.equal(a.node('op-save').disabled,true);
+ a.run('openOperation(1,true)');
+ assert.equal(a.node('op-title').textContent,'Modificar cobro');
+ assert.equal(a.node('op-payment').disabled,false);
+ assert.equal(a.node('op-payment').value,'679');
+ a.node('op-payment').value='0';
+ a.run('previewOperation()');
+ assert.equal(a.run('AmorRules.calcular(operationInput()).saldo'),679);
+ assert.equal(a.node('op-credit-folio-label').hidden,true);
+ assert.equal(a.node('op-save').disabled,false);
+ await a.run('submitRemoteOperation()');
+ assert.equal(a.run('requests[0].action'),'cobro.corregir');
+ assert.equal(a.run('requests[0].data.pago'),'0');
+ assert.equal(a.run('requests[0].data.creditNoteFolio'),'');
+ assert.match(a.run('prompts[0]'),/pendiente con un saldo de \$679\.00/);
+ assert.equal(a.run('status(sales[0])'),'Pendiente');
+ a.run('ledger.groups[0].open=false');
+ assert.doesNotMatch(a.run('saleActions(sales[0])'),/data-edit-cobro/);
+});
 test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el cobro',()=>{
  const a=start();
  a.run("commitCommand('sale.create',{group:1,folio:'31646',name:'Cliente de prueba',date:'2026-11-05',amount:10400});");

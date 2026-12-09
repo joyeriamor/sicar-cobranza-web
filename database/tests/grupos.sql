@@ -217,6 +217,18 @@ begin
     or not exists(select 1 from public.cobranzas where id_venta=sin_cobro and pago_cliente=0) then
     raise exception 'Corregir el cobro afectó una comisión pagada en otro corte.';
   end if;
+  venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
+    jsonb_build_object('group',enero,'name','Consigna pendiente','folio','CONSIGNA-PENDIENTE','date','2026-12-08','amount',6962))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+    'group',enero,'sale',venta,'tipo','Consigna','nota',5917,'pago',679,'creditNoteFolio','NC-PRUEBA','method','Efectivo'));
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',jsonb_build_object(
+    'group',enero,'sale',venta,'version',(select version from public.cobranzas where id_venta=venta),
+    'tipo','Consigna','nota',5917,'pago',0,'method','Efectivo'));
+  if not exists(select 1 from public.cobranzas where id_venta=venta and pago_cliente=0 and saldo=679 and folio_nota_credito is null)
+    or not exists(select 1 from public.abonos where id_venta=venta and monto=-679 and es_correccion)
+    or exists(select 1 from public.comisiones_pago p join public.cobranzas c on c.id=p.id_cobranza where c.id_venta=venta) then
+    raise exception 'La Consigna en cero debe quedar pendiente, con historial y sin comisión generada.';
+  end if;
   perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',enero,'cash',0,'deposit',0));
   correccion := correccion||jsonb_build_object('version',(select version from public.cobranzas where id_venta=sin_cobro));
   begin
