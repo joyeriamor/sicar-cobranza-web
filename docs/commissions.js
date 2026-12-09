@@ -110,8 +110,8 @@ function paidCommissionsView(){
   <td>${esc(c.percent??'')}</td><td>${esc(reportMoment(c.paidAt))}</td><td>${esc(commissionDisplayDate(c.date))}</td></tr>`));
  const total=rows.reduce((sum,row)=>sum+AmorRules.centavos(row.amount),0)/100;
  return head('Comisiones pagadas','',`<button class="button secondary" data-commission-action="close-history">Cerrar</button>`)
-  +commissionFilterForm(filters,true)+`<section class="panel">${table}<div class="panel-foot">
-  <strong>Total pagado mostrado: ${mxn(total)}</strong><span>Registros: ${rows.length}</span></div></section>`;
+  +commissionFilterForm(filters,true)+`<section class="panel">${table}<div class="panel-foot summary-strip">
+  ${summaryTotal('Total pagado mostrado',total,true)}<span>Registros: ${rows.length}</span></div></section>`;
 }
 
 function fullCommissionsView(){
@@ -138,8 +138,8 @@ function fullCommissionsView(){
   +`<section class="panel"><div class="panel-head commission-table-head"><h2>Marque las comisiones que desea pagar</h2>
    <div class="commission-actions"><button class="button secondary" data-commission-action="check" ${disabled||!rows.some(c=>!c.selected)?'disabled':''}>Marcar todos</button>
    <button class="button secondary" data-commission-action="uncheck" ${disabled||!rows.some(c=>c.selected)?'disabled':''}>Desmarcar todos</button></div></div>
-   ${table}<div class="panel-foot commission-totals"><strong>Total a Pagar: ${mxn(selectedTotal/100)}</strong>
-   <span>Total No Seleccionado: ${mxn((total-selectedTotal)/100)}</span><span>Total General: ${mxn(total/100)}</span>
+   ${table}<div class="panel-foot summary-strip">${summaryTotal('Total a Pagar',selectedTotal/100,true)}
+   ${summaryTotal('Total No Seleccionado',(total-selectedTotal)/100)}${summaryTotal('Total General',total/100)}
    <button class="button primary" data-commission-action="pay" ${disabled||!rows.some(c=>c.selected)?'disabled':''}>Guardar</button></div></section>`;
 }
 

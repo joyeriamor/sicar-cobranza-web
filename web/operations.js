@@ -93,12 +93,12 @@ function previewOperation(){
       if(!canWriteInGroup(document.getElementById('op-group').value))throw new Error('Selecciona este grupo como grupo de trabajo para registrar cobros.');
     }else if(ledgerError)throw new Error(ledgerError);
     const r=AmorRules.validarRegistro(input);
-    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente)],['Saldo al guardar',mxn(r.saldo)],['Comisión promotora',mxn(r.comisionPromotora)]].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir datos, si tu cuenta está habilitada.</p>':''}`;
+    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir datos, si tu cuenta está habilitada.</p>':''}`;
     error.textContent='';save.disabled=false;
   }catch(e){
     error.textContent=e.message;
     document.getElementById('op-result').innerHTML=activeOperation
-      ?`<dl class="calculation"><div><dt>Pago registrado</dt><dd>${mxn(activeOperation.pagoCliente)}</dd></div><div><dt>Saldo</dt><dd>${mxn(activeOperation.saldo)}</dd></div></dl>`:'';
+      ?`<dl class="calculation"><div class="summary-total"><dt>Pago registrado</dt><dd class="money">${mxn(activeOperation.pagoCliente)}</dd></div><div class="summary-total summary-total-primary"><dt>Saldo</dt><dd class="money">${mxn(activeOperation.saldo)}</dd></div></dl>`:'';
     save.disabled=true;
   }
 }
@@ -196,8 +196,8 @@ function bonosView(){
     +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(groupCaption(g))}</option>`).join('')}</select></label>
       <dl class="calculation"><div><dt>Personas con mínimo $1,000</dt><dd>${b.nivel}</dd></div>
         <div><dt>Candidatas con mínimo $1,500</dt><dd>${b.personasMinimo1500}</dd></div></dl>
-      <h2>Bono de Casa · ${mxn(b.bonoCasa)}</h2>${register('casa','Bono de Casa',b.bonoCasa)}
-      <h2>Bono en Efectivo · ${mxn(b.bonoEfectivo)}</h2>${register('efectivo','Bono en Efectivo',b.bonoEfectivo)}
+      <h2 class="bonus-total">Bono de Casa <strong class="inline-total money">${mxn(b.bonoCasa)}</strong></h2>${register('casa','Bono de Casa',b.bonoCasa)}
+      <h2 class="bonus-total">Bono en Efectivo <strong class="inline-total money">${mxn(b.bonoEfectivo)}</strong></h2>${register('efectivo','Bono en Efectivo',b.bonoEfectivo)}
       <h2>Mejores vendedoras</h2>
       ${b.premios.length?b.premios.map(p=>`<section class="settings-row"><div><h3>${p.lugar}. ${esc(p.nombre)} · ${mxn(p.premio)}</h3>
         <p>Documento elegible ${esc(p.folio)} · ${mxn(p.monto)}</p>

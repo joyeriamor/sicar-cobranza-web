@@ -55,8 +55,9 @@ function selectReports(){
 }
 function reportsTable(rows){
   const cols=reportColumns[reportState.kind];
+  const emphasized={cobros:['Acumulado','Saldo'],cierres:['Importe del corte','Diferencia']}[reportState.kind]||[];
   return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.slice(0,100).map(row=>`<tr>${row.cells.map(c=>`<td>${typeof c==='number'?mxn(c):esc(c??'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <tbody>${rows.slice(0,100).map(row=>`<tr>${row.cells.map((c,i)=>`<td>${typeof c==='number'?(emphasized.includes(cols[i])?`<strong class="inline-total money">${mxn(c)}</strong>`:mxn(c)):esc(c??'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${rows.length?'':'<p class="empty">No hay movimientos con estos filtros.</p>'}`;
 }
 function detailedReportsView(){

@@ -63,10 +63,33 @@ footer{align-items:center}
 .commission-filter-options{display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin-top:14px}
 .commission-filter-options .commission-check{display:flex;align-items:center;gap:7px;min-height:40px}
 .commission-check input,.commission-table-head~.table-scroll input{width:auto;min-width:0}
-.commission-actions,.commission-totals,.commission-table-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.commission-actions,.commission-table-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .commission-paying-cut{margin-left:auto;padding:10px 0;color:var(--accent-text);font-size:12px}
 .commission-arrears{flex-basis:100%}
 .commission-prior-row td{background:var(--accent-soft)}
 #commission-filter-error{color:var(--error);font-size:12px;margin:8px 0 0}
 @media(max-width:740px){.commission-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .commission-mode{margin:0;font-size:11px}
+
+.summary-strip{display:flex;flex-wrap:wrap;align-items:stretch;gap:12px;border-top:1px solid var(--line);padding:14px clamp(12px,2vw,22px);font-size:12px}
+.summary-strip>.summary-total{flex:1 1 160px}
+.summary-strip>.button{align-self:center;margin-left:auto}
+.summary-strip>span{align-self:center}
+.summary-total{display:grid;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--field)}
+.summary-total-primary{background:var(--accent-soft);border-inline-start:3px solid var(--accent-text)}
+.total-label{font-size:12px;font-weight:600;color:var(--soft-ink)}
+.summary-total .total-amount,.calculation .summary-total dd{color:var(--ink);font-size:clamp(17px,1.8vw,20px);font-weight:750;line-height:1.25;overflow-wrap:anywhere}
+.summary-total-primary .total-amount,.calculation .summary-total-primary dd{font-size:clamp(19px,2vw,23px)}
+.calculation{gap:8px 16px;border-top:0}
+.calculation div{align-items:center;padding:9px 4px}
+.calculation div.summary-total{padding:10px 12px}
+.calculation dt{font-size:12px}
+.calculation dd{color:var(--ink);font-size:15px;text-align:right}
+.calculation .summary-total dt{font-weight:600}
+.inline-total,td .inline-total,.settings-row .inline-total{color:var(--ink);font-size:14px;font-weight:750;font-variant-numeric:tabular-nums}
+.bonus-total{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--accent-soft)}
+.bonus-total .inline-total{font-size:19px}
+.stat-value{font-size:clamp(24px,2.2vw,32px);color:var(--ink)}
+.route-total{font-size:14px;font-weight:750;color:var(--ink)}
+.route-card .route-summary strong.money{font-size:20px;color:var(--ink)}
+@media(max-width:560px){.summary-strip>.summary-total{flex-basis:135px}}
