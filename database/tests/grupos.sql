@@ -221,6 +221,30 @@ begin
     jsonb_build_object('group',enero,'name','Consigna pendiente','folio','CONSIGNA-PENDIENTE','date','2026-12-08','amount',6962))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
     'group',enero,'sale',venta,'tipo','Consigna','nota',5917,'pago',679,'creditNoteFolio','NC-PRUEBA','method','Efectivo'));
+  select p.id into strict comision from public.comisiones_pago p join public.cobranzas c on c.id=p.id_cobranza
+    where c.id_venta=venta;
+  perform public.sicar_ejecutar(gen_random_uuid(),'commission.select',jsonb_build_object('id',comision));
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',jsonb_build_object(
+    'group',enero,'sale',venta,'version',(select version from public.cobranzas where id_venta=venta),
+    'tipo','Consigna','nota',5917,'pago',300,'method','Efectivo'));
+  if not exists(select 1 from public.cobranzas where id_venta=venta and saldo=379 and comision_espera_liquidacion)
+    or exists(select 1 from public.comisiones_pago where id=comision) then
+    raise exception 'La corrección parcial debe retirar la comisión marcada para pago.';
+  end if;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+    'group',enero,'sale',venta,'version',(select version from public.cobranzas where id_venta=venta),
+    'tipo','Consigna','pago',100,'method','Efectivo'));
+  if exists(select 1 from public.comisiones_pago p join public.cobranzas c on c.id=p.id_cobranza where c.id_venta=venta) then
+    raise exception 'Un nuevo abono parcial volvió a crear la comisión suspendida.';
+  end if;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+    'group',enero,'sale',venta,'version',(select version from public.cobranzas where id_venta=venta),
+    'tipo','Consigna','pago',279,'creditNoteFolio','NC-PRUEBA','method','Efectivo'));
+  if not exists(select 1 from public.comisiones_pago p join public.cobranzas c on c.id=p.id_cobranza
+    where c.id_venta=venta and c.saldo=0 and not c.comision_espera_liquidacion and p.monto=157
+      and not p.pagada and not p.preseleccionada) then
+    raise exception 'La liquidación debe generar de nuevo la comisión pendiente.';
+  end if;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.corregir',jsonb_build_object(
     'group',enero,'sale',venta,'version',(select version from public.cobranzas where id_venta=venta),
     'tipo','Consigna','nota',5917,'pago',0,'method','Efectivo'));

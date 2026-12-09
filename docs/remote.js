@@ -35,6 +35,7 @@
           pagoCliente:c.pago_cliente, saldo:c.saldo ?? Math.max(0,c.monto_base-c.pago_cliente-c.ganancia_vendedora-c.ajuste),
           pase:c.pase_cambio, ajuste:c.ajuste, gananciaVendedora:c.ganancia_vendedora,
           porcentajeGanancia:c.porcentaje_ganancia, comisionPromotora:c.comision_promotora, notes:c.observaciones,
+          comisionEsperaLiquidacion:c.comision_espera_liquidacion,
           input:{consigna:c.monto_consigna_mixta,especial:c.monto_especial_mixta}};
       }),
       payments:rows.payments.map(p => ({id:p.id,sale:p.id_venta,group:p.id_grupo,amount:p.monto,

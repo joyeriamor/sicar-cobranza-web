@@ -9,6 +9,17 @@ for(const [m,g,c,total] of [[999,0,0,999],[1000,350,150,650],[4999,1750,750,3249
 test('Consigna parcial conserva acumulado y movimiento separado',()=>{
  const r=calc('Consigna',2000,{acumulado:500,existe:true,pago:200});assert.equal(r.pagoCliente,700);assert.equal(r.abonoActual,200);assert.equal(r.saldo,600);assert.equal(r.comisionElegible,true);
 });
+test('Una Consigna corregida espera a liquidar para generar otra comisión',()=>{
+ const result=calc('Consigna',6962,{nota:5917,pago:300,correccion:true});
+ assert.equal(result.saldo,379);
+ assert.equal(result.comisionElegible,false);
+ const partial=calc('Consigna',6962,{nota:5917,existe:true,acumulado:300,pago:100,comisionEsperaLiquidacion:true});
+ assert.equal(partial.saldo,279);
+ assert.equal(partial.comisionElegible,false);
+ const fullyPaid=calc('Consigna',6962,{nota:5917,existe:true,acumulado:400,pago:279,comisionEsperaLiquidacion:true});
+ assert.equal(fullyPaid.saldo,0);
+ assert.equal(fullyPaid.comisionElegible,true);
+});
 test('Consigna usa el total redondeado al cobrar, abonar y liquidar',()=>{
  const down=calc('Consigna',747.49);
  assert.equal(down.pagoCliente,747);

@@ -75,7 +75,7 @@
     if(['Especial','Contado'].includes(tipo)&&base===0)saldo=positivo(neto-pago);
     if(tipo==='Regalo')saldo=neto;
     if(neto<=0)saldo=0;
-    const espera=['Especial','Especial/Consigna','Especial 60%','Promotora 50%'].includes(tipo);
+    const espera=input.correccion||input.comisionEsperaLiquidacion||['Especial','Especial/Consigna','Especial 60%','Promotora 50%'].includes(tipo);
     const elegible=!informativos.includes(tipo)&&pago>0&&comision>0&&(!espera||saldo===0);
     const result={tipo,monto,nota,montoNeto:neto,montoBase:base,gananciaVendedora:ganancia,comisionPromotora:comision,porcentajeGanancia:tasa,ajuste,pase,totalAPagar:total,abonoActual:abono,pagoCliente:pago,saldo,autoAjuste:auto,esDevTodo:tipo==='Consigna'&&neto===0&&nota===monto,comisionElegible:elegible,manejaAbonos:conAbonos.includes(tipo),informativo:informativos.includes(tipo)};
     for(const k of ['monto','nota','montoNeto','montoBase','gananciaVendedora','comisionPromotora','ajuste','pase','totalAPagar','abonoActual','pagoCliente','saldo'])result[k]/=100;
