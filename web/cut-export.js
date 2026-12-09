@@ -17,8 +17,16 @@ function buildCutExport(group){
  const summary=close?.report||AmorWorkflow.summary(ledger,group.id);
  const advisor=ledger.advisors.find(a=>a.id===group.advisor);
  const operations=new Map(ledger.operations.map(o=>[o.sale,o]));
+ const paymentTotals=new Map(),paymentTypes=new Map(),salesWithPayments=new Set();
+ for(const payment of ledger.payments){
+  salesWithPayments.add(payment.sale);
+  if(payment.group===group.id){
+   paymentTotals.set(payment.sale,(paymentTotals.get(payment.sale)||0)+Number(payment.amount));
+   if(payment.tipo)paymentTypes.set(payment.sale,payment.tipo);
+  }
+ }
  const absences=new Map(ledger.absences.filter(a=>a.group===group.id).map(a=>[a.sale,a]));
- const detail=sales.filter(s=>operations.get(s.id)?.group===group.id||absences.has(s.id))
+ const detail=sales.filter(s=>operations.get(s.id)?.group===group.id||absences.has(s.id)||paymentTotals.has(s.id))
   .sort((a,b)=>String(a.date).localeCompare(String(b.date))||a.id-b.id);
  const commissionsBySale=new Map(ledger.commissions
   .filter(c=>c.paid&&(c.paidGroup??c.group)===group.id&&c.group===group.id&&c.sale).map(c=>[c.sale,c.amount]));
@@ -38,13 +46,14 @@ function buildCutExport(group){
  for(const [i,sale] of detail.entries()){
   const candidate=operations.get(sale.id);
   const operation=candidate?.group===group.id?candidate:null,absence=absences.get(sale.id),n=rows.length+1;
-  const cancelled=!!sale.cancelledOn,informative=AmorRules.informativos.includes(operation?.tipo);
-  const amount=informative?0:operation?.pagoCliente??0;
-  const pending=cancelled?0:absence?.balance??operation?.saldo??sale.amount;
+  const type=candidate?.tipo??paymentTypes.get(sale.id);
+  const cancelled=!!sale.cancelledOn,informative=AmorRules.informativos.includes(type);
+  const amount=informative?0:roundMoney(salesWithPayments.has(sale.id)?paymentTotals.get(sale.id)??0:operation?.pagoCliente??0);
+  const pending=cancelled?0:absence?.balance??operation?.saldo??(paymentTotals.has(sale.id)?0:sale.amount);
   const commission=commissionsBySale.get(sale.id)??0;
-  const mixed=operation?.tipo==='Especial/Consigna';
-  const consignment=['Consigna','Consigna/PXC','Promotora 50%'].includes(operation?.tipo);
-  const part=mixed&&operation.montoBase?operation.input.consigna/operation.montoBase:Number(consignment);
+  const mixed=type==='Especial/Consigna';
+  const consignment=['Consigna','Consigna/PXC','Promotora 50%'].includes(type);
+  const part=mixed&&candidate?.montoBase?candidate.input.consigna/candidate.montoBase:Number(consignment);
   const consignmentPay=roundMoney(amount*part),consignmentFee=roundMoney(commission*part);
   const specialPay=roundMoney(amount-consignmentPay),specialFee=roundMoney(commission-consignmentFee);
   const state=cancelled?'CANCELADO':absence?'NO LLEGÓ':pending>0&&amount===0?'PENDIENTE':'';

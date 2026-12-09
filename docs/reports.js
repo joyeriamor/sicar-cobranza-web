@@ -52,9 +52,10 @@ function reportRows(kind){
         groupIndex.has(group)?groupCaption(groupIndex.get(group)):`#${group}`,advisorIndex.get(advisor)||'',
         origin,c.folio,c.name,concept,c.amount]};
     };
-    const represented=new Map();
+    const represented=new Map(),visibleIds=new Set();
     const paymentKey=(c,group)=>JSON.stringify([group,c.paidAt,c.folio,c.name,AmorRules.centavos(c.amount)]);
     const rows=commissionRows().filter(c=>c.paid&&c.paidAt).map(c=>{
+      visibleIds.add(String(c.id));
       const group=c.paidGroup??c.group;
       if(c.paidGroup&&c.paidGroup!==c.group){
         const key=paymentKey(c,group);
@@ -65,6 +66,10 @@ function reportRows(kind){
     for(const c of ledger.overdue){
       if(!c.paidAt)continue;
       const key=paymentKey(c,c.group);
+      if(c.linkedCommission&&visibleIds.has(String(c.linkedCommission))){
+        if(represented.get(key))represented.set(key,represented.get(key)-1);
+        continue;
+      }
       // Payments for prior cuts are also entered in the paying cut as an overdue expense.
       if(c.date===c.paidAt&&represented.get(key)){
         represented.set(key,represented.get(key)-1);

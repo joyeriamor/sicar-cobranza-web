@@ -134,3 +134,13 @@ footer{align-items:center}
 @media(max-width:480px){.dashboard-stat h2{font-size:13px}.dashboard-stat .stat-icon{display:none}}
 
 .danger-button.button.secondary{color:var(--error);border-color:var(--error)}
+
+#ticket-print{display:none}
+@media print{
+ body.print-ticket> :not(#ticket-print){display:none!important}
+ body.print-ticket{margin:0;background:#fff;color:#111}
+ body.print-ticket #ticket-print{display:block;width:70mm;max-width:100%;font:11pt monospace}
+ #ticket-print h1,#ticket-print h2{font-size:12pt;margin:0 0 8pt}
+ #ticket-print dl div{display:flex;justify-content:space-between;gap:5pt;margin:3pt 0}
+ #ticket-print dd{margin:0;text-align:right}
+}

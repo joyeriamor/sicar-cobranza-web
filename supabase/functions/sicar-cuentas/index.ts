@@ -1,6 +1,7 @@
 const origin = "https://joyeriamor.github.io";
 const usernamePattern = /^[a-z][a-z0-9._-]{2,31}$/;
 const setupPattern = /^[a-f0-9]{48}$/;
+const accountIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const url = Deno.env.get("SUPABASE_URL");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const cors = {
@@ -62,12 +63,12 @@ Deno.serve(async request => {
   catch {return reply({error:"Datos de cuenta inválidos."},400);}
 
   const action = data.action;
-  if (action !== "bootstrap" && action !== "create") return reply({error:"Acción no disponible."},400);
+  if (action !== "bootstrap" && action !== "create" && action !== "resetPassword") return reply({error:"Acción no disponible."},400);
   const username = typeof data.username === "string" ? data.username.trim().toLowerCase() : "";
   const name = typeof data.name === "string" ? data.name.trim() : "";
   const password = typeof data.password === "string" ? data.password : "";
   const passwordBytes = new TextEncoder().encode(password).length;
-  if (!usernamePattern.test(username) || name.length < 1 || name.length > 100
+  if ((action !== "resetPassword" && (!usernamePattern.test(username) || name.length < 1 || name.length > 100))
       || password.length < 8 || passwordBytes > 72) {
     return reply({error:"Revisa el nombre, el usuario y la contraseña (mínimo 8 caracteres y máximo 72 bytes)."},400);
   }
@@ -93,13 +94,26 @@ Deno.serve(async request => {
       const auth = await backend("/auth/v1/user",{},bearer[1]);
       if (!auth.ok) return reply({error:"Inicia sesión como administrador."},401);
       const user = await auth.json();
-      if (typeof user.id !== "string" || !/^[a-f0-9-]{36}$/i.test(user.id)) {
+      if (typeof user.id !== "string" || !accountIdPattern.test(user.id)) {
         return reply({error:"Inicia sesión como administrador."},401);
       }
       actor = user.id;
       const profile = await backend("/rest/v1/perfiles?select=id&id=eq."+encodeURIComponent(user.id)+"&activo=eq.true&rol=eq.admin",{},bearer[1]);
       if (!profile.ok) return reply({error:"No se pudo verificar el acceso administrativo."},503);
-      if ((await profile.json()).length !== 1) return reply({error:"Solo administradores pueden dar de alta cuentas."},403);
+      if ((await profile.json()).length !== 1) return reply({error:"Solo administradores pueden gestionar cuentas."},403);
+      if (action === "resetPassword") {
+        const target = typeof data.user === "string" ? data.user : "";
+        if (!accountIdPattern.test(target) || target === actor) return reply({error:"Selecciona otra cuenta activa de SICAR."},400);
+        const lookup = await backend("/rest/v1/perfiles?select=usuario&id=eq."+target+"&activo=eq.true",{},bearer[1]);
+        if (!lookup.ok) return reply({error:"No se pudo verificar la cuenta."},503);
+        const users = await lookup.json();
+        if (users.length!==1 || typeof users[0]?.usuario!=="string" || !usernamePattern.test(users[0].usuario)) {
+          return reply({error:"Selecciona una cuenta activa de SICAR."},400);
+        }
+        const updated = await backend("/auth/v1/admin/users/"+target,{method:"PUT",body:JSON.stringify({password})});
+        if (!updated.ok) return reply({error:"No se pudo restablecer la contraseña."},updated.status>=500?503:400);
+        return reply({username:users[0].usuario});
+      }
       if (role !== "usuario" && role !== "admin") return reply({error:"Selecciona un nivel de privilegios válido."},400);
     }
 

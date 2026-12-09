@@ -265,6 +265,7 @@ document.addEventListener('submit',async event=>{
   const data=Object.fromEntries(new FormData(form));
   if(action==='group.rename'&&operatorWorkspace())throw new Error('Esta acción requiere acceso de administrador.');
   if(data.group&&!canWriteInGroup(data.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
+  if(action==='admin.group.move'&&!confirm('¿Mover este movimiento al grupo seleccionado?'))return;
   if(action==='bonus.register'&&!confirm('¿Registrar el bono completo para este grupo?'))return;
   if(action==='group.close'){
    data.expenses=[...form.querySelectorAll('[data-expense-row]')].map(row=>({concept:row.querySelector('[name="expenseConcept"]').value,monto:row.querySelector('[name="expenseAmount"]').value}));
@@ -290,6 +291,10 @@ document.addEventListener('submit',async event=>{
   }else if(remote&&action==='group.create'){
    selectWorkGroup(result.id);
    toast(result.reutilizado?'Se seleccionó el grupo existente.':'Grupo creado y seleccionado.');
+  }else if(action==='admin.group.move'){
+   toast('Movimiento asignado al grupo seleccionado.');
+  }else if(action==='admin.group.remove'){
+   toast('Grupo eliminado. Los folios originales siguen disponibles para cobrar.');
   }else{
    toast(remote?'Operación guardada en Supabase.':'Operación guardada en este navegador.');
   }

@@ -85,3 +85,29 @@ test('El servicio rechaza una contraseña de siete caracteres',async()=>{
  assert.equal(response.status,400);
  assert.match((await response.json()).error,/mínimo 8 caracteres/);
 });
+
+test('Solo un administrador puede restablecer la contraseña de otra cuenta activa',async()=>{
+ const target='a0000000-0000-4000-8000-000000000002';
+ let allowed=false,updated=false;
+ globalThis.fetch=async(url,options)=>{
+  if(url.endsWith('/auth/v1/user'))return json({id:actor});
+  if(url.includes('rol=eq.admin'))return json(allowed?[{id:actor}]:[]);
+  if(url.includes('/rest/v1/perfiles')){
+   assert.match(url,new RegExp(target));
+   assert.match(url,/activo=eq.true/);
+   return json([{usuario:'operadora'}]);
+  }
+  assert.equal(url,domain+'/auth/v1/admin/users/'+target);
+  assert.equal(options.method,'PUT');
+  assert.deepEqual(JSON.parse(options.body),{password:seed.password});
+  updated=true;
+  return json({id:target});
+ };
+ const data={action:'resetPassword',user:target,password:seed.password};
+ assert.equal((await post(data,token)).status,403);
+ assert.equal(updated,false);
+ allowed=true;
+ assert.equal((await post({...data,user:actor},token)).status,400);
+ assert.deepEqual(await (await post(data,token)).json(),{username:'operadora'});
+ assert.equal(updated,true);
+});

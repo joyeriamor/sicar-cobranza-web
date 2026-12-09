@@ -222,7 +222,7 @@ function render(){
  document.getElementById('breadcrumb').textContent=sections[page];
  document.getElementById('nav').innerHTML=Object.entries(sections).filter(([key])=>availableSection(key)).map(([key,title])=>`<a href="#${key}" class="${page===key?'active':''}" ${page===key?'aria-current="page"':''}>${svg(key)}${title}${key==='rutas'?`<span class="nav-count">${ledger.groups.length}</span>`:''}</a>`).join('');
  const views={resumen:overview,rutas:routes,grupos:groupsView,movimientos:auxiliaryView,cobranza:collection,abonos,comisiones:fullCommissionsView,bonos:bonosView,arqueos:cutView,reportes:reports,auditoria:auditView,configuracion:settings};
- document.getElementById('main').innerHTML=page==='importar'?importView():page==='usuarios'?usersView():views[page]();
+ document.getElementById('main').innerHTML=page==='importar'?importView():page==='usuarios'?administrationView():views[page]();
 }
 function refreshTable(){const list=filtered();document.getElementById('table-container').innerHTML=table(list);document.getElementById('row-count').textContent=collectionCount(list.length);}
 function navigate(){

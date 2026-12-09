@@ -104,7 +104,7 @@
       });
     }catch{throw new Error('No se pudo conectar al servicio de cuentas. Intenta de nuevo.');}
     const result=await response.json().catch(()=>null);
-    if(!response.ok||!result?.username)throw new Error(result?.error||'No se pudo completar el alta.');
+    if(!response.ok||!result?.username)throw new Error(result?.error||'No se pudo completar la operación de la cuenta.');
     return result;
   }
 
@@ -115,6 +115,13 @@
     const {data:current}=await client.auth.getSession();
     if(!current?.session?.access_token)throw new Error('Inicia sesión de nuevo para crear cuentas.');
     return provision({action:'create',username,name:data.name,password:data.password,role:data.role},current.session.access_token);
+  }
+  async function resetPassword(data){
+    if(!sessionUser||!window.AmorRemote?.admin)throw new Error('Inicia sesión como administrador.');
+    validatePassword(data.password);
+    const {data:current}=await client.auth.getSession();
+    if(!current?.session?.access_token)throw new Error('Inicia sesión de nuevo para restablecer la contraseña.');
+    return provision({action:'resetPassword',user:data.user,password:data.password},current.session.access_token);
   }
 
   function finishSetup(){
@@ -193,7 +200,7 @@
     finally{changingPassword=false;button.disabled=false;}
   });
 
-  window.AmorAccounts={create};
+  window.AmorAccounts={create,resetPassword,get userId(){return sessionUser?.id;}};
   async function initialize(){
     showLogin();
     const config=window.AMOR_CONFIG;

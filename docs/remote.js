@@ -20,7 +20,7 @@
       expensesByClose.get(expense.id_arqueo).push({concept:expense.concepto,monto:expense.monto});
     }
     return AmorWorkflow.normalize({
-      groups, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre,routeNumber:a.numero_ruta})),
+      groups,ticketsEnabled:!!rows.ticketsEnabled, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre,routeNumber:a.numero_ruta})),
       sales:rows.sales.map(v => {
         const c = collectionBySale.get(v.id);
         const route=groups.findIndex(g=>g.id===c?.id_grupo);
@@ -38,18 +38,18 @@
           input:{consigna:c.monto_consigna_mixta,especial:c.monto_especial_mixta}};
       }),
       payments:rows.payments.map(p => ({id:p.id,sale:p.id_venta,group:p.id_grupo,amount:p.monto,
-        date:p.fecha,method:p.forma_pago,notes:p.observaciones,correction:p.es_correccion})),
+        date:p.fecha,method:p.forma_pago,notes:p.observaciones,correction:p.es_correccion,tipo:p.tipo_cobro})),
       commissions:rows.commissions.map(c => ({id:String(c.id),group:c.id_grupo,sale:collectionById.get(c.id_cobranza)?.id_venta,
         name:c.cliente_nombre,folio:differenceById.get(c.id_diferencia)?.folio,difference:c.id_diferencia,
         amount:c.monto,tipo:c.concepto,percent:c.porcentaje,paidGroup:c.id_grupo_pago,
         paid:c.pagada,selected:c.preseleccionada,paidAt:c.fecha_pago,date:c.fecha_generacion})),
       differences:rows.differences.map(d => ({id:String(d.id),group:d.id_grupo,date:d.fecha,folio:d.folio,
         name:d.cliente_nombre,tipo:d.tipo,amount:d.monto_otorgado,paid:d.pago,difference:d.diferencia,notes:d.observaciones,bonus:d.clave_bono})),
-      recoveries:rows.recoveries.map(r => ({id:String(r.id),group:r.id_grupo,date:r.fecha,folio:r.folio,
+      recoveries:rows.recoveries.map(r => ({id:String(r.id),group:r.id_grupo,date:r.fecha,folio:r.folio,debt:r.total_deuda,balance:r.saldo_restante,
         name:r.cliente_nombre,tipo:r.tipo,amount:r.monto_abono,month:r.mes,originGroup:r.grupo_origen})),
       enrollments:rows.enrollments.map(i => ({id:String(i.id),group:i.id_grupo,date:i.fecha,name:i.cliente_nombre,amount:i.costo})),
       overdue:rows.overdue.map(c => ({id:String(c.id),group:c.id_grupo,date:c.fecha,folio:c.folio,
-        name:c.cliente_nombre,amount:c.monto,month:c.mes,paid:!!c.fecha_pago,paidAt:c.fecha_pago})),
+        name:c.cliente_nombre,amount:c.monto,month:c.mes,paid:!!c.fecha_pago,paidAt:c.fecha_pago,linkedCommission:c.id_comision_pago})),
       closings:rows.closings.map(a => ({id:String(a.id),group:a.id_grupo,date:a.fecha,report:a.resumen,
         cash:a.efectivo,deposit:a.deposito,totalGastos:a.total_gastos,totalEntregado:a.total_entregado,
         esperado:a.importe_corte-a.total_gastos,difference:a.diferencia,expenses:expensesByClose.get(a.id)||[]})),

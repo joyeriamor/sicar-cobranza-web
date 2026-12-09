@@ -159,6 +159,24 @@ function confirmSettlementCommission(sale,cobro){
   return confirm(`La venta del folio ${sale.folio} quedó liquidada.\n\n¿Deseas marcar la comisión de ${sale.name} por ${mxn(commission.amount)} para pago?`)
     ?commission:null;
 }
+function printCollectionTicket(sale,cobro,amount){
+  if(!ledger.ticketsEnabled||!cobro||amount<=0||AmorRules.informativos.includes(cobro.tipo))return;
+  const group=ledger.groups.find(g=>g.id===cobro.group);
+  const advisor=ledger.advisors.find(a=>a.id===group?.advisor);
+  const ticket=document.createElement('section');
+  ticket.id='ticket-print';
+  ticket.innerHTML=`<h1>Joyería Amor de los Dos</h1><h2>Ticket de cobro</h2>
+    <dl>${[['Grupo',group?.name],['Folio',sale.folio],['Asesor',advisor?.name],['Cliente',sale.name],
+      ['Concepto',cobro.tipo],['Cobro de hoy',mxn(amount)],['Saldo',mxn(cobro.saldo)],
+      ['Cajero',document.getElementById('session-name').textContent],...(cashDeskName()?[['Caja',cashDeskName()]]:[])].map(([label,value])=>`
+      <div><dt>${label}</dt><dd>${esc(value??'')}</dd></div>`).join('')}</dl>
+    <p>${esc(reportMoment(new Date()))}</p>`;
+  document.getElementById('ticket-print')?.remove();
+  document.body.append(ticket);
+  document.body.classList.add('print-ticket');
+  try{window.print();}
+  finally{document.body.classList.remove('print-ticket');ticket.remove();}
+}
 async function submitRemoteOperation(){
   const save=document.getElementById('op-save');
   const error=document.getElementById('op-error');
@@ -184,6 +202,7 @@ async function submitRemoteOperation(){
     if(result.regalo){toast('Regalo confirmado sin movimiento financiero.');return;}
     const notice=correction?'Corrección guardada.':'Cobro guardado.';
     const cobro=operationFor(sale);
+    if(!correction)printCollectionTicket(sale,cobro,cobro?.pagoCliente-(previous?.pagoCliente??0));
     const commission=(!correction||previous?.tipo===cobro?.tipo)?confirmSettlementCommission(sale,cobro):null;
     if(!commission){toast(notice);return;}
     try{
