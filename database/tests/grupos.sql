@@ -11,6 +11,9 @@ insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
 values ('c0000000-0000-4000-8000-000000000002','operador_grupos@cuentas-sicar.invalid',now(),
   jsonb_build_object('sicar_administrada','v1','sicar_usuario','operador_grupos','sicar_nombre','Operador',
     'sicar_rol','usuario','sicar_actor','c0000000-0000-4000-8000-000000000001'));
+insert into public.operaciones_idempotentes(id,id_usuario,resultado)
+values ('c0000000-0000-4000-8000-000000000003','c0000000-0000-4000-8000-000000000001',
+  '{"solicitud":{"accion":"operation.reset","datos":{"confirmation":"BORRAR DATOS"}},"respuesta":{"reiniciada":true}}');
 set local role authenticated;
 do $$
 declare
@@ -28,6 +31,7 @@ declare
   sin_cobro bigint;
   operacion uuid := gen_random_uuid();
   reinicio uuid := gen_random_uuid();
+  reinicio_datos constant jsonb := '{"confirmation":"BORRAR DATOS","includeAdvisors":true}';
   ajuste uuid := gen_random_uuid();
   datos jsonb;
   importacion jsonb;
@@ -260,7 +264,7 @@ begin
     raise exception 'El operador corrigió un cobro después de cerrar el corte.';
   exception when object_not_in_prerequisite_state then null; end;
   begin
-    perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
+    perform public.sicar_ejecutar(reinicio,'operation.reset',reinicio_datos);
     raise exception 'El usuario pudo reiniciar los datos.';
   exception when insufficient_privilege then null; end;
   perform set_config('request.jwt.claim.sub',admin,true);
@@ -268,19 +272,30 @@ begin
     perform public.sicar_ejecutar(reinicio,'operation.reset','{}');
     raise exception 'Reinició los datos sin confirmación.';
   exception when invalid_parameter_value then null; end;
+  begin
+    perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
+    raise exception 'La pantalla anterior pudo borrar los asesores.';
+  exception when invalid_parameter_value then null; end;
+  resultado := public.sicar_ejecutar('c0000000-0000-4000-8000-000000000003','operation.reset','{"confirmation":"BORRAR DATOS"}');
+  if resultado is distinct from '{"reiniciada":true}'::jsonb or not exists(select 1 from public.asesores where id=asesor) then
+    raise exception 'El reintento de la versión anterior no conservó su recibo o borró nuevos datos.';
+  end if;
   if pg_get_functiondef('app_private.sicar_reiniciar_operacion(uuid,jsonb)'::regprocedure)
     ~* 'delete from public\.[a-z_]+[[:space:]]*;' then
     raise exception 'El reinicio contiene un DELETE sin condición.';
   end if;
-  perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
-  if exists(select 1 from public.grupos union all select 1 from public.ventas union all select 1 from public.inasistencias_corte)
-    or not exists(select 1 from public.asesores where id=asesor and numero_ruta='007')
-    or (select count(*) from public.perfiles where id in (admin::uuid,operador::uuid))<>2 then
-    raise exception 'El reinicio no vació la operación o afectó un catálogo.';
+  perform public.sicar_ejecutar(reinicio,'operation.reset',reinicio_datos);
+  if exists(select 1 from public.grupos union all select 1 from public.ventas union all select 1 from public.inasistencias_corte union all select 1 from public.asesores)
+    or (select count(*) from public.perfiles where id in (admin::uuid,operador::uuid) and activo)<>2 then
+    raise exception 'El reinicio no borró la operación y los asesores, o afectó las cuentas.';
   end if;
-  enero := (public.sicar_ejecutar(gen_random_uuid(),'group.create',datos)->>'id')::bigint;
-  perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
-  if not exists(select 1 from public.grupos where id=enero) then raise exception 'El reintento borró nuevos datos.'; end if;
+  asesor := (public.sicar_ejecutar(gen_random_uuid(),'advisor.create','{"name":"Asesor de prueba","routeNumber":"008"}')->>'id')::bigint;
+  enero := (public.sicar_ejecutar(gen_random_uuid(),'group.create',datos||jsonb_build_object('advisor',asesor))->>'id')::bigint;
+  perform public.sicar_ejecutar(reinicio,'operation.reset',reinicio_datos);
+  if not exists(select 1 from public.grupos where id=enero)
+    or not exists(select 1 from public.asesores where id=asesor and numero_ruta='008') then
+    raise exception 'El reintento borró los nuevos datos.';
+  end if;
 end;
 $$;
 rollback;

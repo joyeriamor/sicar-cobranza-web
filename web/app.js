@@ -203,9 +203,9 @@ function settings(){
   </div></form></section>`:'';
  const reset=liveMode()&&window.AmorRemote.admin?`<section class="panel report-card">
   <h2>Reiniciar datos de operación</h2>
-  <p>Elimina de forma permanente folios, grupos, cobros, abonos, comisiones, arqueos y demás movimientos. Conserva los asesores, sus números de ruta y las cuentas de usuario.</p>
+  <p>Elimina de forma permanente los asesores con sus números de ruta, además de los folios, grupos, cobros, abonos, comisiones, arqueos y demás movimientos. Se conservan las cuentas de usuario.</p>
   <form id="reset-operation">${field('confirmation','Escribe BORRAR DATOS para confirmar','text','','autocomplete="off" maxlength="12" pattern="BORRAR DATOS"')}
-   <p class="management-error" role="alert"></p><div class="dialog-actions"><button type="submit" class="button secondary danger-button">Borrar datos de operación</button></div>
+   <p class="management-error" role="alert"></p><div class="dialog-actions"><button type="submit" class="button secondary danger-button">Borrar datos y asesores</button></div>
   </form></section>`:'';
  return head('Configuración',text,action)+account+reset;
 }
@@ -219,8 +219,8 @@ document.addEventListener('submit',async event=>{
  const confirmation=form.elements.confirmation.value;
  save.disabled=true;
  try{
-  await window.AmorRemote.command('operation.reset',{confirmation});
-  toast('Operación reiniciada. Asesores y usuarios conservados.');
+  await window.AmorRemote.command('operation.reset',{confirmation,includeAdvisors:true});
+  toast('Se borraron los datos de operación y los asesores.');
  }catch(error){form.querySelector('.management-error').textContent=error.message;}
  finally{save.disabled=false;}
 });
