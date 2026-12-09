@@ -209,7 +209,7 @@
       return parsePdfLines(lines);
     } finally {await loading.destroy();}
   }
-  const api = {read,dateValue,parseExcelRows,parsePdfLines,linesFromPage};
+  const api = {read,loadExcel,dateValue,parseExcelRows,parsePdfLines,linesFromPage};
   if (typeof module!=='undefined'&&module.exports) module.exports=api;
   else root.AmorImport=api;
 })(globalThis);
@@ -245,7 +245,8 @@ function showImportPreview(result,advisor){
   const rows = result.rows.flatMap(row=>{
     const folio=AmorWorkflow.importFolio(row.folio,advisor.name);
     const prior=known.get(row.date+'|'+row.folio)||known.get(row.date+'|'+folio);
-    return !prior||(row.cancellation&&!prior.cancelledOn)?[{row,folio:prior?.folio||folio}]:[];
+    const unassigned=prior&&!prior.importGroup&&!operationFor(prior);
+    return !prior||unassigned||(row.cancellation&&!prior.cancelledOn)?[{row,folio:prior?.folio||folio}]:[];
   });
   const existing = result.rows.length-rows.length;
   const {negative=0,zero=0} = result.omittedTotals??{};
@@ -313,7 +314,7 @@ document.addEventListener('submit',async event=>{
       result={insertadas:rows.length,duplicadas:0,canceladas:rows.filter(row=>row.cancellation).length};
     }
     clearImportPreview();
-    toast(`${result.insertadas} ventas nuevas · ${result.duplicadas} duplicadas omitidas${result.canceladas?` · ${result.canceladas} marcadas como canceladas`:''}.`);
+    toast(`${result.insertadas} ventas nuevas · ${result.duplicadas} duplicadas omitidas${result.vinculadas?` · ${result.vinculadas} vinculadas al corte`:''}${result.canceladas?` · ${result.canceladas} marcadas como canceladas`:''}.`);
   }catch(error){status.textContent=error.message;save.disabled=false;}
 });
 }

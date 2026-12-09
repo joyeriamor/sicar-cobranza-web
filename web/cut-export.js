@@ -1,0 +1,215 @@
+'use strict';
+
+const cutColumns=[
+ ['A',12.2],['B',12.5],['C',15.7],['D',43.7],['E',16.7,true],['F',18.3,true],['G',18.3,true],
+ ['H',14.8,true],['I',18.5],['J',24.8],['K',15.5],['L',15.3],['M',16.5],['N',18,true],
+ ['O',17.5,true],['P',27.5],['Q',29.2],['R',20.3],['S',13.3]
+];
+const cutHeadings={B:'CRED. CONSI',C:'FOLIO',D:'NOMBRE',F:'CONSIGNA',I:'PAGO C',J:'COM C',K:'TOTAL',
+ L:'ESPECIAL',M:'COM',P:'TOTAL',Q:'TOTAL GENERAL',R:'PENDIENTE',S:'COMISIÓN'};
+const cutMoney='#,##0.00;[Red](#,##0.00);"-"';
+const cutColor={cyan:'00B0F0',red:'FF0000',grid:'000000'};
+const roundMoney=value=>Math.round(value*100)/100;
+const cutLine=(kind,values={},formulas={})=>({kind,values,formulas});
+
+function buildCutExport(group){
+ const close=ledger.closings.find(c=>c.group===group.id);
+ const summary=close?.report||AmorWorkflow.summary(ledger,group.id);
+ const advisor=ledger.advisors.find(a=>a.id===group.advisor);
+ const operations=new Map(ledger.operations.map(o=>[o.sale,o]));
+ const detail=sales.filter(s=>(operations.get(s.id)?.group??s.importGroup)===group.id)
+  .sort((a,b)=>String(a.date).localeCompare(String(b.date))||a.id-b.id);
+ const commissionsBySale=new Map(ledger.commissions
+  .filter(c=>c.paid&&(c.paidGroup??c.group)===group.id&&c.group===group.id&&c.sale).map(c=>[c.sale,c.amount]));
+ const recoveries=ledger.recoveries.filter(r=>r.group===group.id);
+ const differences=ledger.differences.filter(d=>d.group===group.id);
+ const enrollments=ledger.enrollments.filter(i=>i.group===group.id);
+ const date=close?.date||group.date;
+ const folios=detail.map(s=>s.folio);
+ const rows=[
+  cutLine('plain',{A:group.name.split(' - ')[0],B:group.name.split(' - ')[1],I:'RECUPERACION'}),
+  cutLine('plain',{D:folios[0],E:'FOLIO A FINAL',F:folios.at(-1),I:'NOMBRE',J:'FOLIO',K:'CONSIGNA'}),
+  ...Array.from({length:3},(_,i)=>{const r=recoveries[i];return cutLine('plain',
+   {I:r?.name,J:r?.folio,K:r?.amount,...(i===2?{Q:'PENDIENTE'}:{})});}),
+  cutLine('title',{D:group.name,L:groupDate(date),P:'ASESOR:',Q:advisor?.name}),
+  cutLine('heading',cutHeadings)
+ ];
+ for(const [i,sale] of detail.entries()){
+  const operation=operations.get(sale.id),n=rows.length+1;
+  const cancelled=!!sale.cancelledOn,informative=AmorRules.informativos.includes(operation?.tipo);
+  const amount=informative?0:operation?.pagoCliente??0;
+  const pending=cancelled?0:operation?.saldo??sale.amount;
+  const commission=commissionsBySale.get(sale.id)??0;
+  const mixed=operation?.tipo==='Especial/Consigna';
+  const consignment=['Consigna','Consigna/PXC','Promotora 50%'].includes(operation?.tipo);
+  const part=mixed&&operation.montoBase?operation.input.consigna/operation.montoBase:Number(consignment);
+  const consignmentPay=roundMoney(amount*part),consignmentFee=roundMoney(commission*part);
+  const specialPay=roundMoney(amount-consignmentPay),specialFee=roundMoney(commission-consignmentFee);
+  const state=cancelled?'CANCELADO':sale.absent?'NO LLEGÓ':pending>0&&amount===0?'PENDIENTE':'';
+  const statusInTotal=!!state&&amount===0&&commission===0;
+  rows.push(cutLine('detail',{
+   A:i+1,B:operation?.creditNoteFolio||(state&&state!=='PENDIENTE'?state:operation?.tipo),C:sale.folio,D:sale.name,E:operation?.nota,F:sale.amount,
+   G:operation?.montoNeto,H:operation?.gananciaVendedora,I:consignmentPay,J:consignmentFee,K:roundMoney(consignmentPay-consignmentFee),
+   L:specialPay,M:specialFee,N:amount,O:commission,P:roundMoney(specialPay-specialFee),
+   Q:statusInTotal?state:roundMoney(amount-commission),R:pending
+  },{K:`I${n}-J${n}`,N:`I${n}+L${n}`,O:`J${n}+M${n}`,P:`L${n}-M${n}`,...(statusInTotal?{}:{Q:`K${n}+P${n}`})}));
+ }
+ const detailEnd=rows.length;
+ const detailRows=rows.slice(7);
+ const totals={},formulas={};
+ for(const key of 'IJKLMNOPQR'){
+  totals[key]=roundMoney(detailRows.reduce((sum,r)=>sum+(Number(r.values[key])||0),0));
+  if(detailEnd>=8)formulas[key]=`SUM(${key}8:${key}${detailEnd})`;
+ }
+ rows.push(cutLine('total',totals,formulas));
+ const paid=reportRows('pagadas').filter(r=>r.group===group.id);
+ rows.push(cutLine('plain'),cutLine('commission',{D:'COMISIONES PAGADAS',K:totals.J,P:totals.M,Q:totalPaidCommissions(paid)}),cutLine('plain'));
+ const tableSection=(title,items)=>rows.push(cutLine('section',{D:title}),...items.map(item=>cutLine('aux',item)),cutLine('plain'));
+ if(recoveries.length>3)tableSection('RECUPERACION',recoveries.slice(3).map(r=>({C:r.folio,D:r.name,I:r.amount})));
+ for(const [title,uses] of [
+  ['GARANTIA',['Garantía']],['PXC',['PXC']],['BXINV',['Bono Invitada']],
+  ['BONO DE CASA',['Bono de Casa']],['OTROS CONCEPTOS',[]]
+ ]){
+  const items=differences.filter(d=>uses.length?uses.includes(d.tipo):!['Garantía','PXC','Bono Invitada','Bono de Casa'].includes(d.tipo));
+  if(uses.length||items.length)tableSection(title,items.map(d=>({
+   C:d.folio,D:d.name,I:d.amount,J:d.paid,K:d.difference,L:uses.length?undefined:d.tipo
+  })));
+ }
+ const paidOther=paid.filter(r=>r.cells[6].startsWith('Comisión atrasada')||r.cells[3]!==groupCaption(group));
+ if(paidOther.length)tableSection('COMISIONES ATRASADAS',paidOther.map(r=>({C:r.cells[4],D:r.cells[5],J:r.amount})));
+ rows.push(cutLine('section',{D:'CONTRATOS',K:'GASTOS'}));
+ const expenses=close?.expenses||[];
+ for(let i=0;i<Math.max(enrollments.length,expenses.length,1);i++){
+  const item=enrollments[i],expense=expenses[i];
+  rows.push(cutLine('aux',{D:item?.name,I:item?group.name:undefined,J:item?.amount,K:expense?.concept,M:expense?.monto}));
+ }
+ const difference=close?.difference;
+ rows.push(
+  cutLine('section',{D:`CORTE POR: ${group.closedBy||''}`,I:'IMPORTE'}),
+  cutLine('receipt',{D:group.name,I:close?.esperado??summary.total}),
+  cutLine('receipt',{D:'ENTREGÓ',I:close?.totalEntregado,K:'DEPOSITO',M:close?.deposit}),
+  cutLine('difference',{D:difference==null?'DIFERENCIA':difference>0?'DIFERENCIA FALTANTE':difference<0?'DIFERENCIA SOBRANTE':'SIN DIFERENCIA',
+   I:difference,K:'EFECTIVO ENTREGADO',M:close?.cash})
+ );
+ return rows;
+}
+
+function cutCellStyle(row,key){
+ const mode=row.kind;
+ const bordered=['heading','detail'].includes(mode)&&key!=='S'||['receipt','difference'].includes(mode)&&['D','I'].includes(key);
+ const bold=['heading','title','section','commission'].includes(mode)||mode==='detail'&&['A','N','O'].includes(key);
+ const fill=mode==='detail'&&key==='O'?'cyan':mode==='commission'&&key==='Q'||mode==='difference'&&key==='I'?'red':
+  mode==='aux'&&key==='I'&&typeof row.values.I==='number'?'cyan':'';
+ const value=row.values[key];
+ const currency=typeof value==='number'&&key!=='A';
+ const align=mode==='heading'&&key!=='D'||['B','C'].includes(key)&&mode==='detail'?'center':currency?'right':'left';
+ return {bordered,bold,fill,currency,align};
+}
+const mergesCutCashLabel=row=>row.kind==='difference';
+
+async function cutExcel(rows){
+ const ExcelJS=await AmorImport.loadExcel();
+ const book=new ExcelJS.Workbook();
+ book.creator='SICAR Cobranza';
+ const sheet=book.addWorksheet('Corte',{
+  pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'6:7',
+   margins:{left:.7,right:.7,top:.75,bottom:.75,header:.3,footer:.3}},
+  views:[{showGridLines:false}]
+ });
+ const edge={style:'thin',color:{argb:'FF'+cutColor.grid}};
+ for(const [key,width,hidden] of cutColumns){
+  const column=sheet.getColumn(key);column.width=width;column.hidden=!!hidden;
+ }
+ for(const [i,row] of rows.entries()){
+  sheet.getRow(i+1).height=row.kind==='title'?20.5:18;
+  for(const [key] of cutColumns){
+   const cell=sheet.getCell(key+(i+1)),style=cutCellStyle(row,key),value=row.values[key];
+   cell.value=row.formulas[key]?{formula:row.formulas[key],result:value}:value??null;
+   cell.font={name:'Calibri',size:14,bold:style.bold};
+   cell.alignment={horizontal:style.align,vertical:'middle',shrinkToFit:true};
+   if(style.currency)cell.numFmt=cutMoney;
+   if(style.bordered)cell.border={top:edge,left:edge,right:edge,bottom:edge};
+   if(style.fill)cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF'+cutColor[style.fill]}};
+  }
+  if(mergesCutCashLabel(row))sheet.mergeCells(`K${i+1}:L${i+1}`);
+ }
+ sheet.pageSetup.printArea=`A1:S${rows.length}`;
+ return new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+
+let cutPdfLibrary;
+function loadCutPdf(){
+ if(window.jspdf?.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
+ cutPdfLibrary??=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src='https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js';
+  script.integrity='sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3';
+  script.crossOrigin='anonymous';
+  script.onload=()=>window.jspdf?.jsPDF?resolve(window.jspdf.jsPDF):reject(new Error('No se pudo iniciar la exportación a PDF.'));
+  script.onerror=()=>reject(new Error('No se pudo cargar la exportación a PDF.'));
+  document.head.append(script);
+ }).catch(error=>{cutPdfLibrary=undefined;throw error;});
+ return cutPdfLibrary;
+}
+
+async function cutPdf(rows){
+ const PDF=await loadCutPdf();
+ const doc=new PDF({orientation:'landscape',unit:'pt',format:'a4',compress:true});
+ const visible=cutColumns.filter(([, ,hidden])=>!hidden);
+ const marginX=.7*72,marginY=.75*72;
+ const scale=(doc.internal.pageSize.getWidth()-2*marginX)/visible.reduce((sum,[,width])=>sum+width*5.4,0);
+ const height=doc.internal.pageSize.getHeight();
+ const font=14*scale,rowHeight=18*scale;
+ let y=marginY;
+ const format=new Intl.NumberFormat('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2});
+ function draw(row){
+  const h=row.kind==='title'?20.5*scale:rowHeight;
+  let x=marginX;
+  let skip=false;
+  for(const [key,widthUnits] of visible){
+   if(skip){skip=false;continue;}
+   const merged=key==='K'&&mergesCutCashLabel(row);
+   const width=(widthUnits+(merged?cutColumns.find(([letter])=>letter==='L')[1]:0))*5.4*scale;
+   skip=merged;
+   const style=cutCellStyle(row,key);
+   if(style.fill){doc.setFillColor('#'+cutColor[style.fill]);doc.rect(x,y,width,h,'F');}
+   if(style.bordered){doc.setDrawColor(0);doc.setLineWidth(.42);doc.rect(x,y,width,h);}
+   const value=row.values[key];
+   if(value!==undefined&&value!==null&&value!==''){
+    const text=style.currency?value===0?'-':value<0?'('+format.format(-value)+')':format.format(value):String(value);
+    doc.setFont('helvetica',style.bold?'bold':'normal');doc.setFontSize(font);
+    doc.setTextColor(style.currency&&value<0?'#9E1515':'#000000');
+    const padding=2.5,available=width-padding*2;
+    const realWidth=doc.getTextWidth(text);
+    if(realWidth>available)doc.setFontSize(font*available/realWidth);
+    const at=style.align==='center'?x+width/2:style.align==='right'?x+width-padding:x+padding;
+    doc.text(text,at,y+h/2,{align:style.align,baseline:'middle'});
+   }
+   x+=width;
+  }
+  y+=h;
+ }
+ for(const [i,row] of rows.entries()){
+  const following=rows[i+1]?.kind;
+  const needed=rowHeight*(row.kind==='section'&&following?2:row.kind==='receipt'&&following==='receipt'?3:1);
+  if(y+needed>height-marginY){
+   doc.addPage();y=marginY;
+   draw(rows[5]);draw(rows[6]);
+  }
+  draw(row);
+ }
+ return doc.output('blob');
+}
+
+async function exportCutFile(id,format){
+ const group=ledger.groups.find(g=>g.id===id);
+ if(!group)return;
+ const rows=buildCutExport(group);
+ const blob=format==='pdf'?await cutPdf(rows):await cutExcel(rows);
+ const link=document.createElement('a'),url=URL.createObjectURL(blob);
+ link.href=url;
+ link.download=`Corte_${group.name.replace(/[^\p{L}\p{N} -]+/gu,'_').trim()}_${group.id}.${format}`;
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ toast('Corte descargado.');
+}

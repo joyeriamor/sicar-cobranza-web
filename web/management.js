@@ -198,7 +198,7 @@ function cutView(){
  cutGroup=g.id;
  const close=ledger.closings.find(c=>c.group===g.id),r=close?.report||AmorWorkflow.summary(ledger,g.id);
  const label={cobros:'Cobros',differences:'Diferencias',commissions:'Comisiones pagadas',overdue:'Comisiones atrasadas',recoveries:'Recuperaciones',enrollments:'Inscripciones',total:'Importe del corte'};
- let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')+`<section class="panel report-card"><label>Grupo / corte<select id="cut-group">${groupChoices(g.id)}</select></label><dl class="calculation">${Object.entries(label).map(([k,name])=>`<div${k==='total'?' class="summary-total summary-total-primary"':''}><dt>${name}</dt><dd class="money">${mxn(r[k])}</dd></div>`).join('')}</dl><button class="button secondary" data-export-cut="${g.id}">↓ Exportar corte</button></section>`;
+ let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')+`<section class="panel report-card"><label>Grupo / corte<select id="cut-group">${groupChoices(g.id)}</select></label><dl class="calculation">${Object.entries(label).map(([k,name])=>`<div${k==='total'?' class="summary-total summary-total-primary"':''}><dt>${name}</dt><dd class="money">${mxn(r[k])}</dd></div>`).join('')}</dl><div class="commission-actions"><button class="button secondary" data-export-cut="${g.id}" data-cut-format="xlsx">↓ Exportar corte a Excel</button><button class="button secondary" data-export-cut="${g.id}" data-cut-format="pdf">↓ Exportar a PDF</button></div></section>`;
  if(close){html+=`<section class="panel report-card"><h2>Corte cerrado</h2><p>${esc(new Date(close.date).toLocaleString('es-MX'))}</p><dl class="calculation">${[['Efectivo',close.cash],['Depósitos',close.deposit],['Gastos',close.totalGastos],['Por entregar',close.esperado,true],['Total entregado',close.totalEntregado,true],['Diferencia',close.difference,true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${mxn(v)}</dd></div>`).join('')}</dl><p class="muted">Los movimientos de este grupo están bloqueados.</p><ul>${close.expenses.map(e=>`<li>${esc(e.concept)}: ${mxn(e.monto)}</li>`).join('')}</ul></section>`;}
  else if(canWriteInGroup(g.id))html+=formBox('group.close','Cerrar corte',`<input type="hidden" name="group" value="${g.id}">`+field('cash','Efectivo entregado','number',0,'min="0" step="0.01"')+field('deposit','Depósitos entregados','number',0,'min="0" step="0.01"')+'<div class="expense-list"><h3>Gastos</h3><div id="expense-rows"></div><button type="button" class="button secondary" data-add-expense>＋ Agregar gasto</button></div>','Guardar arqueo y cerrar corte');
  return html;
@@ -296,7 +296,12 @@ document.addEventListener('click',async event=>{
   if(target.hasAttribute('data-add-expense'))document.getElementById('expense-rows').insertAdjacentHTML('beforeend',`<div data-expense-row class="expense-row"><input name="expenseConcept" placeholder="Concepto" aria-label="Concepto del gasto" required><input name="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0.00" aria-label="Importe del gasto" required><button type="button" class="button secondary" data-remove-expense>Quitar</button></div>`);
   if(target.hasAttribute('data-remove-expense'))target.closest('[data-expense-row]').remove();
   if(target.dataset.overduePay&&confirm('¿Marcar la comisión atrasada como pagada?'))await runManagementCommand('overdue.pay',{id:target.dataset.overduePay});
-  if(target.dataset.exportCut){const id=Number(target.dataset.exportCut);if(window.AmorRemote?.live){exportDetailedCut(id);return;}const r=ledger.closings.find(c=>c.group===id)?.report||AmorWorkflow.summary(ledger,id);csv('AMOR_corte_'+id+'.csv',[['Concepto','Importe'],...Object.entries(r)]);}
+  if(target.dataset.exportCut){
+   if(target.disabled)return;
+   target.disabled=true;
+   try{await exportCutFile(Number(target.dataset.exportCut),target.dataset.cutFormat);}
+   finally{target.disabled=false;}
+  }
  }catch(e){toast(e.message);}
 });
 

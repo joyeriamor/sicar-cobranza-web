@@ -6,7 +6,7 @@ import shutil
 
 root = Path(__file__).resolve().parent.parent
 files = ('index.html', 'styles.css', 'theme.js', 'config.js', 'business-rules.js',
-         'workflow.js', 'management.js', 'operations.js', 'app.js', 'remote.js', 'import.js', 'reports.js', 'commissions.js', 'admin.js', 'auth.js', 'amor-color.webp')
+         'workflow.js', 'management.js', 'operations.js', 'app.js', 'remote.js', 'import.js', 'reports.js', 'cut-export.js', 'commissions.js', 'admin.js', 'auth.js', 'amor-color.webp')
 output = root / 'docs'
 output.mkdir(exist_ok=True)
 source = root / 'web'

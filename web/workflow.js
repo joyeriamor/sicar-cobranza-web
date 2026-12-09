@@ -68,12 +68,21 @@
     const prior=s.sales.find(x=>x.date===saleDate&&(x.folio===folio||
      (type==='sale.import'&&x.advisor===g.advisor&&x.folio===original)));
     if(prior){
-     if(!cancelledOn||prior.advisor!==g.advisor||prior.amount!==amount)throw new Error('Ya existe ese folio en esa fecha.');
-     prior.cancelledOn??=cancelledOn;
+     if(type!=='sale.import'||prior.advisor!==g.advisor||prior.amount!==amount)throw new Error('Ya existe ese folio en esa fecha.');
+     if(!s.operations.some(o=>o.sale===prior.id))prior.importGroup??=g.id;
+     if(cancelledOn)prior.cancelledOn??=cancelledOn;
     }else{
-     s.sales.push({id:Math.max(0,...s.sales.map(x=>x.id))+1,folio,name:required(data.name,'Cliente'),amount,route:g.id-1,date:saleDate,advisor:g.advisor,basePaid:0,cancelledOn});
+     s.sales.push({id:Math.max(0,...s.sales.map(x=>x.id))+1,folio,name:required(data.name,'Cliente'),amount,route:g.id-1,
+      date:saleDate,advisor:g.advisor,basePaid:0,cancelledOn,importGroup:type==='sale.import'?g.id:null});
     }
     break;
+   }
+   case 'sale.attendance':{
+    const g=openGroup(s,data.group),sale=s.sales.find(v=>v.id===Number(data.sale)),operation=s.operations.find(o=>o.sale===sale?.id);
+    if(!sale||sale.advisor!==g.advisor||(operation?.group??sale.importGroup??g.id)!==g.id||sale.cancelledOn||operation?.saldo===0)
+     throw new Error('El folio no está pendiente en este corte.');
+    sale.absent=!!data.absent;
+    sale.importGroup??=g.id;break;
    }
    case 'difference.create':{
     openGroup(s,data.group);

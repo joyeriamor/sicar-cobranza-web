@@ -9,7 +9,7 @@
 
   function fromServer(rows) {
     const groups = rows.groups.map(g => ({id:g.id, name:g.nombre, advisor:String(g.id_asesor),
-      open:g.abierto, special:g.comision_especial, date:g.creado_en, closedAt:g.cerrado_en}));
+      open:g.abierto, special:g.comision_especial, date:g.creado_en, closedAt:g.cerrado_en,closedBy:g.cerrado_por}));
     const collectionBySale = new Map(rows.collections.map(c => [c.id_venta, c]));
     const collectionById = new Map(rows.collections.map(c => [c.id, c]));
     const differenceById = new Map(rows.differences.map(d => [d.id, d]));
@@ -23,14 +23,15 @@
       groups, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre,routeNumber:a.numero_ruta})),
       sales:rows.sales.map(v => {
         const c = collectionBySale.get(v.id);
-        const route = c ? groups.findIndex(g => g.id === c.id_grupo)
-          : groups.findIndex(g => g.advisor === String(v.id_asesor) && g.open);
-        return {id:v.id, route, advisor:String(v.id_asesor), date:v.fecha, folio:v.folio, name:v.cliente_nombre, amount:v.monto, cancelledOn:v.cancelada_el};
+        const group=c?.id_grupo??v.id_grupo_importacion;
+        const route=group?groups.findIndex(g=>g.id===group):groups.findIndex(g=>g.advisor===String(v.id_asesor)&&g.open);
+        return {id:v.id,route,importGroup:v.id_grupo_importacion,absent:v.no_llego,advisor:String(v.id_asesor),
+          date:v.fecha,folio:v.folio,name:v.cliente_nombre,amount:v.monto,cancelledOn:v.cancelada_el};
       }),
       operations:rows.collections.map(c => {
         const amount = saleById.get(c.id_venta)?.monto || 0;
         return {id:c.id, sale:c.id_venta, group:c.id_grupo, revision:c.version, date:c.creado_en,
-          tipo:c.tipo, monto:amount, nota:c.nota_credito, montoBase:c.monto_base, montoNeto:c.monto_neto,
+          tipo:c.tipo, monto:amount, nota:c.nota_credito, creditNoteFolio:c.folio_nota_credito,montoBase:c.monto_base, montoNeto:c.monto_neto,
           pagoCliente:c.pago_cliente, saldo:c.saldo ?? Math.max(0,c.monto_base-c.pago_cliente-c.ganancia_vendedora-c.ajuste),
           pase:c.pase_cambio, ajuste:c.ajuste, gananciaVendedora:c.ganancia_vendedora,
           porcentajeGanancia:c.porcentaje_ganancia, comisionPromotora:c.comision_promotora, notes:c.observaciones,

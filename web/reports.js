@@ -128,21 +128,6 @@ function detailedReportsView(){
       ${reportsTable(rows)}
       ${paymentsReport?`<div class="summary-strip">${summaryTotal('Total pagado mostrado',paidTotal,true)}</div>`:''}</section>`;
 }
-function exportDetailedCut(id){
-  const group=ledger.groups.find(g=>g.id===id);
-  if(!group)return;
-  const close=ledger.closings.find(c=>c.group===id),summary=close?.report||AmorWorkflow.summary(ledger,id);
-  const rows=[['Corte',group.name],['Estado',close?'Cerrado':'Abierto'],['Fecha de cierre',reportMoment(close?.date)],
-    ['Cobros',summary.cobros],['Diferencias',summary.differences],['Comisiones pagadas',summary.commissions],
-    ['Comisiones atrasadas',summary.overdue],['Recuperaciones',summary.recoveries],['Inscripciones',summary.enrollments],
-    ['Importe del corte',summary.total]];
-  if(close) rows.push(['Gastos',close.totalGastos],['Efectivo',close.cash],['Depósitos',close.deposit],['Diferencia',close.difference],
-    [],['Concepto de gasto','Importe'],...close.expenses.map(e=>[e.concept,e.monto]));
-  for(const kind of ['cobros','abonos','comisiones','operaciones']){
-    rows.push([],[reportTitles[kind]],reportColumns[kind],...reportRows(kind).filter(row=>row.group===id).map(row=>row.cells));
-  }
-  csv('SICAR_corte_'+id+'.csv',rows);
-}
 document.addEventListener('change',event=>{
   if(event.target.form?.id==='report-filters'&&event.target.name==='kind'){
     const data=Object.fromEntries(new FormData(event.target.form));

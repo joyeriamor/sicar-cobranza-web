@@ -22,6 +22,7 @@ declare
   diciembre bigint;
   enero bigint;
   venta bigint;
+  sin_cobro bigint;
   operacion uuid := gen_random_uuid();
   datos jsonb;
   importacion jsonb;
@@ -88,10 +89,14 @@ begin
       jsonb_build_object('folio','0031646','date','2026-12-08','name','Cliente de importación','amount',300)));
   resultado := public.sicar_ejecutar(gen_random_uuid(),'sale.import',importacion);
   if (resultado->>'insertadas')::int<>1 or not exists (
-    select 1 from public.ventas where folio='ASE0031646' and id_asesor=asesor
+    select 1 from public.ventas where folio='ASE0031646' and id_asesor=asesor and id_grupo_importacion=diciembre
   ) then
     raise exception 'La importación directa no agregó el prefijo o perdió los ceros del folio.';
   end if;
+  select id into strict sin_cobro from public.ventas where folio='ASE0031646';
+  perform public.sicar_ejecutar(gen_random_uuid(),'sale.attendance',
+    jsonb_build_object('group',diciembre,'sale',sin_cobro,'absent',true));
+  if not (select no_llego from public.ventas where id=sin_cobro) then raise exception 'No guardó la ausencia.'; end if;
   resultado := public.sicar_ejecutar(gen_random_uuid(),'sale.import',importacion);
   if (resultado->>'duplicadas')::int<>1 then
     raise exception 'Reimportar produjo un duplicado.';
@@ -105,9 +110,20 @@ begin
 
   venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
     jsonb_build_object('group',diciembre,'name','Cliente de diciembre','folio','123','date','2026-12-08','amount',100))->>'id')::bigint;
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+      'group',diciembre,'sale',venta,'version',null,'tipo','Especial','aplicado','100','method','Efectivo','pago','100'));
+    raise exception 'La liquidación permitió guardar sin folio de nota de crédito.';
+  exception when invalid_parameter_value then
+    if sqlerrm not like 'Folio de la nota de crédito%' then raise; end if;
+  end;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-    'group',diciembre,'sale',venta,'version',null,'tipo','Especial','aplicado','100','method','Efectivo','pago','100'));
+    'group',diciembre,'sale',venta,'version',null,'tipo','Especial','aplicado','100','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','100'));
   perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',diciembre,'cash',100,'deposit',0));
+  if (select folio_nota_credito from public.cobranzas where id_venta=venta) is distinct from 'NC-PRUEBA'
+    or (select cerrado_por from public.grupos where id=diciembre) is distinct from 'Operador' then
+    raise exception 'No guardó el folio o el responsable del corte.';
+  end if;
 
   resultado := public.sicar_ejecutar(gen_random_uuid(),'group.create',datos);
   enero := (resultado->>'id')::bigint;
@@ -125,7 +141,7 @@ begin
   venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
     jsonb_build_object('group',enero,'name','Cliente de enero','folio','123','date','2027-01-08','amount',200))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-    'group',enero,'sale',venta,'version',null,'tipo','Especial','aplicado','200','method','Efectivo','pago','200'));
+    'group',enero,'sale',venta,'version',null,'tipo','Especial','aplicado','200','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','200'));
   perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',enero,'cash',200,'deposit',0));
   if (select count(*) from public.arqueos where id_grupo in(diciembre,enero))<>2
     or (select pago_cliente from public.cobranzas where id_grupo=diciembre)<>100

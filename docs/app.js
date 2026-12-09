@@ -17,10 +17,10 @@ const normalize=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toL
 const paid=s=>operationFor(s)?.pagoCliente||0;
 const balance=s=>s.cancelledOn?0:operationFor(s)?.saldo??s.amount;
 function stateBadge(state){
- const tone={Pendiente:'pendiente',Liquidado:'liquidado',Cancelado:'cancelled','Con abonos':'gray'};
+ const tone={Pendiente:'pendiente',Liquidado:'liquidado',Cancelado:'cancelled','Con abonos':'gray','No llegó':'pendiente'};
  return `<span class="pill ${tone[state]||'gray'}">${esc(state)}</span>`;
 }
-const status=s=>s.cancelledOn?'Cancelado':balance(s)===0?'Liquidado':paid(s)>0?'Con abonos':'Pendiente';
+const status=s=>s.cancelledOn?'Cancelado':balance(s)===0?'Liquidado':s.absent?'No llegó':paid(s)>0?'Con abonos':'Pendiente';
 const initials=s=>String(s).trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('');
 const routeLabel=sale=>{
  const advisor=ledger.advisors.find(a=>a.id===sale.advisor);
@@ -38,7 +38,7 @@ const head=(title,description,actions='')=>`<section class="page-top"><div><p cl
 function stats(){return `<div class="stats">${[
 ['Cobranza registrada',mxn(totalPaid()),'cobranza','Importes acumulados',liveMode()?'en Supabase':'en esta demostración'],['Saldo por cobrar',mxn(totalBalance()),'ventas',sales.filter(s=>balance(s)>0).length+' ventas','con saldo pendiente'],['Rutas de operación',String(ledger.groups.length),'rutas','Una vista central','para todas tus rutas'],[liveMode()?'Movimientos de abonos':'Abonos de prueba',String(payments.length).padStart(2,'0'),'abonos',liveMode()?'Historial de cobranza':'Guardado local',liveMode()?'en Supabase':'en este navegador']
 ].map(([name,value,icon,note,detail])=>`<article class="stat"><div class="stat-top">${name}<span class="stat-icon">${svg(icon)}</span></div><div class="stat-value money">${value}</div><div class="stat-note"><strong>${note}</strong> ${detail}</div></article>`).join('')}</div>`;}
-function filterBar(){return `<div class="filters"><div class="search"><span>⌕</span><input id="search" aria-label="Buscar cliente o folio" placeholder="Buscar cliente o folio…" value="${esc(query)}"></div><select id="route-filter" aria-label="Filtrar por ruta"><option value="">Todas las rutas</option>${routeNames.map((r,i)=>`<option value="${i}" ${routeFilter===String(i)?'selected':''}>${esc(r)}</option>`).join('')}</select><select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${['Pendiente','Con abonos','Liquidado','Cancelado'].map(s=>`<option value="${s}" ${statusFilter===s?'selected':''}>${s}</option>`).join('')}</select></div>`;}
+function filterBar(){return `<div class="filters"><div class="search"><span>⌕</span><input id="search" aria-label="Buscar cliente o folio" placeholder="Buscar cliente o folio…" value="${esc(query)}"></div><select id="route-filter" aria-label="Filtrar por ruta"><option value="">Todas las rutas</option>${routeNames.map((r,i)=>`<option value="${i}" ${routeFilter===String(i)?'selected':''}>${esc(r)}</option>`).join('')}</select><select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${['Pendiente','No llegó','Con abonos','Liquidado','Cancelado'].map(s=>`<option value="${s}" ${statusFilter===s?'selected':''}>${s}</option>`).join('')}</select></div>`;}
 function collectionDateFilter(){
  return `<form id="collection-dates" class="collection-dates">
   <fieldset><legend>Fecha de venta</legend>
@@ -63,7 +63,32 @@ function updateCollectionDates(from,to){
  collectionTo=to;
  refreshTable();
 }
-function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong><small>${esc(routeLabel(s))}</small></div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td><td>${stateBadge(status(s))}</td><td>${s.cancelledOn?'—':`<button class="table-action" data-pay="${s.id}">${operationFor(s)?'Ver cobro ↗':'Registrar cobro ↗'}</button>`}</td></tr>`).join('');}
+function attendanceGroup(sale){
+ const id=operationFor(sale)?.group??sale.importGroup??activeGroupId;
+ return ledger.groups.find(g=>g.id===id&&g.open&&g.advisor===sale.advisor&&canWriteInGroup(g.id));
+}
+function saleActions(sale){
+ if(sale.cancelledOn)return '—';
+ const collect=`<button class="table-action" data-pay="${sale.id}">${operationFor(sale)?'Ver cobro ↗':'Registrar cobro ↗'}</button>`;
+ if(page!=='cobranza'||balance(sale)<=0||!attendanceGroup(sale))return collect;
+ const action=sale.absent?'Quitar «No llegó»':'Marcar «No llegó»';
+ return `<div class="commission-actions">${collect}<button class="table-action" data-attendance="${sale.id}">${action}</button></div>`;
+}
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-attendance]');
+ if(!button||button.disabled)return;
+ const sale=sales.find(s=>s.id===Number(button.dataset.attendance));
+ const group=sale&&attendanceGroup(sale);
+ if(!group)return;
+ button.disabled=true;
+ try{
+  const data={sale:sale.id,group:group.id,absent:!sale.absent};
+  if(liveMode())await window.AmorRemote.command('sale.attendance',data);
+  else commitCommand('sale.attendance',data);
+ }catch(error){toast(error.message);}
+ finally{button.disabled=false;}
+});
+function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong><small>${esc(routeLabel(s))}</small></div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td><td>${stateBadge(status(s))}</td><td>${saleActions(s)}</td></tr>`).join('');}
 function table(list){return `<div class="table-scroll"><table><thead><tr><th>CLIENTE / RUTA</th><th>FOLIO</th>${page==='cobranza'?'<th>FECHA DE VENTA</th>':''}<th>VENTA</th><th>SALDO</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>${rows(list)}</tbody></table>${list.length?'':'<div class="empty">No hay ventas que coincidan con estos filtros.</div>'}</div>`;}
 function routeTitle(index){
  if(!liveMode())return 'Ruta '+String(index+1).padStart(2,'0');

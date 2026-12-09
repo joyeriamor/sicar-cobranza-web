@@ -25,7 +25,7 @@ begin
   venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
     jsonb_build_object('group',grupo,'name','Cliente de prueba','folio','31646','date','2026-11-05','amount',10400))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-    'group',grupo,'sale',venta,'version',null,'tipo','Especial','aplicado','10400','method','Efectivo','pago','100'));
+    'group',grupo,'sale',venta,'version',null,'tipo','Especial','aplicado','10400','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','100'));
 
   datos := jsonb_build_object('group',grupo,'rows','[
     {"date":"2026-11-05","folio":"31646","name":"Cliente de prueba","amount":10400,"cancellation":{"date":"2026-11-06","amount":-10400}},
@@ -53,14 +53,14 @@ begin
   select c.version into version_cobro from public.cobranzas c where c.id_venta=venta;
   begin
     perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-      'group',grupo,'sale',otra_venta,'version',null,'tipo','Especial','aplicado','200','method','Efectivo','pago','100'));
+      'group',grupo,'sale',otra_venta,'version',null,'tipo','Especial','aplicado','200','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','100'));
     raise exception 'Permitió registrar un cobro nuevo para un ticket cancelado.';
   exception when object_not_in_prerequisite_state then
     if sqlerrm not like 'Este folio está cancelado%' then raise; end if;
   end;
   begin
     perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-      'group',grupo,'sale',venta,'version',version_cobro,'tipo','Especial','aplicado','10400','method','Efectivo','pago','100'));
+      'group',grupo,'sale',venta,'version',version_cobro,'tipo','Especial','aplicado','10400','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','100'));
     raise exception 'Permitió registrar un abono para un ticket cancelado.';
   exception when object_not_in_prerequisite_state then
     if sqlerrm not like 'Este folio está cancelado%' then raise; end if;

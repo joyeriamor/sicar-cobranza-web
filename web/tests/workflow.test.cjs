@@ -9,12 +9,12 @@ function start(storage=new Map()){
  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){},remove(){}},addEventListener(){},querySelector:s=>node(s==='form'?'work-form':s),reset(){},focus(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
  const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelector:node,querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
  const context=vm.createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},location:{hash:''},window:{addEventListener(){},scrollTo(){}},setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout(){},console,Intl,Date,crypto:{randomUUID:()=>String(Math.random())},confirm:()=>true});
- for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','reports.js','commissions.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
+ for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','reports.js','cut-export.js','commissions.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  return {run:s=>vm.runInContext(s,context),node,storage,handlers};
 }
-function capture(a,sale,type,payment,applied='1200'){
+function capture(a,sale,type,payment,applied='1200',folio='NC-004'){
  a.run(`activeSale=sales.find(s=>s.id===${sale}); activeOperation=operationFor(activeSale);`);
- for(const [id,value] of Object.entries({'op-type':type,'op-note':'0','op-applied':applied,'op-exchange':'0','op-consigna':'0','op-special':'0','op-payment':payment,'op-method':'Efectivo','op-notes':'Prueba'}))a.node(id).value=value;
+ for(const [id,value] of Object.entries({'op-type':type,'op-note':'0','op-credit-folio':folio,'op-applied':applied,'op-exchange':'0','op-consigna':'0','op-special':'0','op-payment':payment,'op-method':'Efectivo','op-notes':'Prueba'}))a.node(id).value=value;
  return a.run('submitOperation({preventDefault(){}})');
 }
 for(const type of ['Especial','Consigna'])test(`Marca la comisión de ${type} al confirmar la liquidación`,()=>{
@@ -35,6 +35,26 @@ test('Responder No conserva el cobro y deja la comisión pendiente',()=>{
  assert.equal(a.run('balance(sales[0])'),0);
  assert.equal(a.run('ledger.commissions[0].selected'),false);
  assert.equal(a.run('ledger.commissions[0].paid'),false);
+});
+test('La liquidación requiere folio, conserva los abonos previos, y exporta los folios del mismo corte',()=>{
+ const a=start();
+ a.run(`sales[0].importGroup=1;sales[1].importGroup=1;sales[1].absent=true;
+  sales[2].importGroup=2;ledger.groups[0].closedBy='Usuario de prueba';`);
+ capture(a,1,'Especial','200','1200','');
+ capture(a,1,'Especial','1000','1200','');
+ assert.match(a.node('op-error').textContent,/folio de la nota de crédito/);
+ assert.equal(a.run('paid(sales[0])'),200);
+ capture(a,1,'Especial','1000','1200','00174');
+ a.run(`Object.assign(ledger.commissions[0],{paid:true,paidAt:'2026-12-08T21:00:00Z'});
+  var exportRows=buildCutExport(ledger.groups[0]);
+  var details=exportRows.filter(r=>r.kind==='detail').map(r=>r.values);`);
+ assert.equal(a.run('details.length'),2);
+ assert.equal(a.run('details[0].B'),'00174');
+ assert.equal(a.run('details[0].M'),120);
+ assert.equal(a.run('details[0].J'),0);
+ assert.equal(a.run('details[1].Q'),'NO LLEGÓ');
+ assert.equal(a.run('details[1].R'),a.run('sales[1].amount'));
+ assert.equal(a.run("exportRows.find(r=>r.values.D?.startsWith('CORTE POR')).values.D"),'CORTE POR: Usuario de prueba');
 });
 test('El aviso usa la comisión confirmada por el servidor y solo solicita marcarla',async()=>{
  const a=start();

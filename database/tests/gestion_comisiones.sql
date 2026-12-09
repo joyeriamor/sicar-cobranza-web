@@ -27,14 +27,14 @@ begin
   venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
     jsonb_build_object('group',origen,'name','Cliente de prueba','folio','A-001','date','2026-11-05','amount',2000))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
-    jsonb_build_object('group',origen,'sale',venta,'tipo','Consigna','method','Efectivo','pago','2000'));
+    jsonb_build_object('group',origen,'sale',venta,'tipo','Consigna','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','2000'));
   select cp.* into strict anterior from public.comisiones_pago cp join public.cobranzas c on c.id=cp.id_cobranza where c.id_venta=venta;
   perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',origen,'cash',1000,'deposit',0));
 
   venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
     jsonb_build_object('group',corte,'name','Cliente de prueba','folio','B-001','date','2026-11-06','amount',1000))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
-    jsonb_build_object('group',corte,'sale',venta,'tipo','Especial','method','Efectivo','pago','1000'));
+    jsonb_build_object('group',corte,'sale',venta,'tipo','Especial','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','1000'));
   select cp.* into strict actual from public.comisiones_pago cp join public.cobranzas c on c.id=cp.id_cobranza where c.id_venta=venta;
 
   perform public.sicar_ejecutar(gen_random_uuid(),'commission.batch_select',

@@ -26,7 +26,7 @@ begin
   nota := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
     jsonb_build_object('group',grupo,'name','Cliente de prueba','folio','CONSIGNA-1','date','2026-11-05','amount',2000))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-    'group',grupo,'sale',nota,'tipo','Consigna','method','Efectivo','pago','200'));
+    'group',grupo,'sale',nota,'tipo','Consigna','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','200'));
   select cp.* into strict comision from public.comisiones_pago cp join public.cobranzas c on c.id=cp.id_cobranza where c.id_venta=nota;
   datos := jsonb_build_object('id',comision.id,'amount',comision.monto);
   begin
@@ -38,7 +38,7 @@ begin
 
   select c.version into cobro_version from public.cobranzas c where c.id_venta=nota;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-    'group',grupo,'sale',nota,'version',cobro_version,'tipo','Consigna','method','Efectivo','pago','1800'));
+    'group',grupo,'sale',nota,'version',cobro_version,'tipo','Consigna','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','1800'));
   select cp.* into strict comision from public.comisiones_pago cp join public.cobranzas c on c.id=cp.id_cobranza where c.id_venta=nota;
   datos := jsonb_build_object('id',comision.id,'amount',comision.monto);
   resultado := public.sicar_ejecutar(solicitud,'commission.mark',datos);
