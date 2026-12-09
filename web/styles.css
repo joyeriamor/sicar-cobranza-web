@@ -132,3 +132,5 @@ footer{align-items:center}
 @media(max-width:1050px){.dashboard-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:880px){.dashboard-panels{grid-template-columns:1fr}}
 @media(max-width:480px){.dashboard-stat h2{font-size:13px}.dashboard-stat .stat-icon{display:none}}
+
+.danger-button.button.secondary{color:var(--error);border-color:var(--error)}

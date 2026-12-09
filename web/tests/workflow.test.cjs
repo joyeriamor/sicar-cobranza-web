@@ -38,8 +38,8 @@ test('Responder No conserva el cobro y deja la comisión pendiente',()=>{
 });
 test('La liquidación requiere folio, conserva los abonos previos, y exporta los folios del mismo corte',()=>{
  const a=start();
- a.run(`sales[0].importGroup=1;sales[1].importGroup=1;sales[1].absent=true;
-  sales[2].importGroup=2;ledger.groups[0].closedBy='Usuario de prueba';`);
+ a.run(`ledger.absences.push({group:1,sale:sales[1].id,balance:sales[1].amount});
+  ledger.groups[0].closedBy='Usuario de prueba';`);
  capture(a,1,'Especial','200','1200','');
  capture(a,1,'Especial','1000','1200','');
  assert.match(a.node('op-error').textContent,/folio de la nota de crédito/);
@@ -103,7 +103,7 @@ test('La vista previa forma el folio con el asesor y conserva los ceros del tick
  assert.equal(a.run('importPreview[0].folio'),'0031646');
  a.run("commitCommand('sale.import',{...ticket,group:1});");
  assert.equal(a.run('sales.at(-1).folio'),'AND0031646');
- assert.match(a.run('routeLabel(sales.at(-1))'),/Ruta 007/);
+ assert.equal(a.run('routeLabel(sales.at(-1))'),'');
  a.run('showImportPreview({rows:[ticket],issues:[]},ledger.advisors[0]);');
  assert.equal(a.run('importPreview.length'),0);
 });

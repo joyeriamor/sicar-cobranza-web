@@ -24,6 +24,7 @@ declare
   venta bigint;
   sin_cobro bigint;
   operacion uuid := gen_random_uuid();
+  reinicio uuid := gen_random_uuid();
   datos jsonb;
   importacion jsonb;
   resultado jsonb;
@@ -89,14 +90,15 @@ begin
       jsonb_build_object('folio','0031646','date','2026-12-08','name','Cliente de importación','amount',300)));
   resultado := public.sicar_ejecutar(gen_random_uuid(),'sale.import',importacion);
   if (resultado->>'insertadas')::int<>1 or not exists (
-    select 1 from public.ventas where folio='ASE0031646' and id_asesor=asesor and id_grupo_importacion=diciembre
+    select 1 from public.ventas where folio='ASE0031646' and id_asesor=asesor and id_grupo_importacion is null
   ) then
     raise exception 'La importación directa no agregó el prefijo o perdió los ceros del folio.';
   end if;
   select id into strict sin_cobro from public.ventas where folio='ASE0031646';
   perform public.sicar_ejecutar(gen_random_uuid(),'sale.attendance',
     jsonb_build_object('group',diciembre,'sale',sin_cobro,'absent',true));
-  if not (select no_llego from public.ventas where id=sin_cobro) then raise exception 'No guardó la ausencia.'; end if;
+  if not exists(select 1 from public.inasistencias_corte where id_grupo=diciembre and id_venta=sin_cobro)
+    then raise exception 'No guardó la ausencia.'; end if;
   resultado := public.sicar_ejecutar(gen_random_uuid(),'sale.import',importacion);
   if (resultado->>'duplicadas')::int<>1 then
     raise exception 'Reimportar produjo un duplicado.';
@@ -149,6 +151,31 @@ begin
     or (select importe_corte from public.arqueos where id_grupo=enero)<>200 then
     raise exception 'Se mezclaron cobros o arqueos de los dos cortes.';
   end if;
+  enero := (public.sicar_ejecutar(gen_random_uuid(),'group.create',datos)->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+    'group',enero,'sale',sin_cobro,'version',null,'tipo','Especial','aplicado','300','method','Efectivo','pago','50'));
+  if not exists(select 1 from public.abonos where id_venta=sin_cobro and id_grupo=enero)
+    or not exists(select 1 from public.inasistencias_corte where id_grupo=diciembre and id_venta=sin_cobro) then
+    raise exception 'El primer abono no asignó el corte correcto o se perdió la ausencia histórica.';
+  end if;
+  begin
+    perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
+    raise exception 'El usuario pudo reiniciar los datos.';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claim.sub',admin,true);
+  begin
+    perform public.sicar_ejecutar(reinicio,'operation.reset','{}');
+    raise exception 'Reinició los datos sin confirmación.';
+  exception when invalid_parameter_value then null; end;
+  perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
+  if exists(select 1 from public.grupos union all select 1 from public.ventas union all select 1 from public.inasistencias_corte)
+    or not exists(select 1 from public.asesores where id=asesor and numero_ruta='007')
+    or (select count(*) from public.perfiles where id in (admin::uuid,operador::uuid))<>2 then
+    raise exception 'El reinicio no vació la operación o afectó un catálogo.';
+  end if;
+  enero := (public.sicar_ejecutar(gen_random_uuid(),'group.create',datos)->>'id')::bigint;
+  perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');
+  if not exists(select 1 from public.grupos where id=enero) then raise exception 'El reintento borró nuevos datos.'; end if;
 end;
 $$;
 rollback;

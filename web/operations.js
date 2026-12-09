@@ -51,7 +51,7 @@ function loadOperation(correction=false){
   activeSale=sales.find(s=>s.id===Number(document.getElementById('op-sale').value));activeOperation=operationFor(activeSale);
   const prior=activeOperation;
   const remote=window.AmorRemote?.live;
-  const available=ledger.groups.filter(g=>g.advisor===activeSale.advisor&&g.open&&canWriteInGroup(g.id)&&(!activeSale.importGroup||g.id===activeSale.importGroup));
+  const available=ledger.groups.filter(g=>g.advisor===activeSale.advisor&&g.open&&canWriteInGroup(g.id));
   const group=prior?ledger.groups.find(g=>g.id===prior.group):null;
   const options=group?[group]:available;
   document.getElementById('op-group-label').hidden=!remote;
@@ -127,20 +127,21 @@ function submitOperation(event){
   if(window.AmorRemote?.live)return submitRemoteOperation();
   try{
     if(sales.find(s=>s.id===activeSale.id)?.cancelledOn)throw new Error('Este folio está cancelado.');
-    AmorWorkflow.openGroup(ledger,activeOperation?.group??activeSale.route+1);
+    const group=activeOperation?.group??(activeSale.route==null?activeGroupId:activeSale.route+1);
+    AmorWorkflow.openGroup(ledger,group);
     if(operationFor(activeSale)!==activeOperation)throw new Error('El cobro ya cambió. Cierra y vuelve a abrir la captura.');
     const input=operationInput(),r=AmorRules.validarRegistro(input),date=new Date().toISOString();
     const creditNoteFolio=readCreditFolio(r);
     if(activeOperation&&(!r.manejaAbonos||r.abonoActual<=0))throw new Error('Esta operación ya está registrada. Captura un abono positivo cuando exista saldo.');
     if(r.tipo==='Regalo'){document.getElementById('operation-dialog').close();toast('Regalo confirmado: sin registro financiero, comisión ni efecto en el corte.');return;}
     const existingCommission=ledger.commissions.find(c=>c.sale===activeSale.id);
-    const operation={...r,creditNoteFolio,group:activeOperation?.group??activeSale.route+1,sale:activeSale.id,input,date,notes:document.getElementById('op-notes').value.trim()};
+    const operation={...r,creditNoteFolio,group,sale:activeSale.id,input,date,notes:document.getElementById('op-notes').value.trim()};
     const next={...ledger,operations:[...ledger.operations.filter(o=>o.sale!==activeSale.id),operation],payments:[...ledger.payments],commissions:[...ledger.commissions]};
     const movement=r.manejaAbonos?r.abonoActual:0;
     if(movement>0)next.payments.push({id:crypto.randomUUID(),sale:activeSale.id,group:operation.group,amount:movement,method:document.getElementById('op-method').value,notes:operation.notes,date,tipo:r.tipo});
     if(r.comisionElegible&&!existingCommission)next.commissions.push({id:'sale-'+activeSale.id,group:operation.group,paid:false,sale:activeSale.id,amount:r.comisionPromotora,tipo:r.tipo,date,selected:false});
     else if(r.comisionElegible&&existingCommission&&!existingCommission.paid){next.commissions=next.commissions.map(c=>c.sale===activeSale.id?{...c,amount:r.comisionPromotora}:c);}
-    if(activeSale.absent)next.sales=ledger.sales.map(s=>s.id===activeSale.id?{...s,absent:false}:s);
+    next.absences=ledger.absences.filter(a=>a.group!==group||a.sale!==activeSale.id);
     next.audit=[...ledger.audit,{id:crypto.randomUUID(),date,group:operation.group,action:activeOperation?'cobro.abono':'cobro.registro',before:activeOperation||null,after:operation}];
     saveLedger(next);document.getElementById('operation-dialog').close();render();
     const commission=confirmSettlementCommission(activeSale,operation);

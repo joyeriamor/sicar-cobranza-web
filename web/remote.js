@@ -23,11 +23,11 @@
       groups, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre,routeNumber:a.numero_ruta})),
       sales:rows.sales.map(v => {
         const c = collectionBySale.get(v.id);
-        const group=c?.id_grupo??v.id_grupo_importacion;
-        const route=group?groups.findIndex(g=>g.id===group):groups.findIndex(g=>g.advisor===String(v.id_asesor)&&g.open);
-        return {id:v.id,route,importGroup:v.id_grupo_importacion,absent:v.no_llego,advisor:String(v.id_asesor),
+        const route=groups.findIndex(g=>g.id===c?.id_grupo);
+        return {id:v.id,route,advisor:String(v.id_asesor),
           date:v.fecha,folio:v.folio,name:v.cliente_nombre,amount:v.monto,cancelledOn:v.cancelada_el};
       }),
+      absences:(rows.absences??[]).map(a=>({group:a.id_grupo,sale:a.id_venta,balance:a.saldo})),
       operations:rows.collections.map(c => {
         const amount = saleById.get(c.id_venta)?.monto || 0;
         return {id:c.id, sale:c.id_venta, group:c.id_grupo, revision:c.version, date:c.creado_en,
@@ -154,7 +154,12 @@
       try {
         const next = await read(connection);
         if (ticket !== generation) throw new Error('La sesión cambió.');
-        display(next);
+        if(action==='operation.reset'){
+          clearImportPreview();
+          clearReportFilters();
+          resetCommissionView();
+        }
+        display(next,action==='operation.reset');
       } catch {
         throw new Error('Supabase confirmó el guardado. Reintenta con los mismos datos para actualizar la pantalla.');
       }

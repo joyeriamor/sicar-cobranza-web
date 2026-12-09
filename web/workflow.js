@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
  const R=typeof module!=='undefined'&&module.exports?require('./business-rules.js'):root.AmorRules;
- const arrays=['groups','advisors','sales','differences','recoveries','enrollments','overdue','closings','audit','commands'];
+ const arrays=['groups','advisors','sales','absences','differences','recoveries','enrollments','overdue','closings','audit','commands'];
  function normalize(state){const s=JSON.parse(JSON.stringify(state));for(const k of arrays)s[k]??=[];return s;}
  const required=(x,label)=>{const v=String(x??'').trim();if(!v)throw new Error(label+' es obligatorio.');return v;};
  const money=x=>R.centavos(x??0)/100;
@@ -69,20 +69,20 @@
      (type==='sale.import'&&x.advisor===g.advisor&&x.folio===original)));
     if(prior){
      if(type!=='sale.import'||prior.advisor!==g.advisor||prior.amount!==amount)throw new Error('Ya existe ese folio en esa fecha.');
-     if(!s.operations.some(o=>o.sale===prior.id))prior.importGroup??=g.id;
      if(cancelledOn)prior.cancelledOn??=cancelledOn;
     }else{
-     s.sales.push({id:Math.max(0,...s.sales.map(x=>x.id))+1,folio,name:required(data.name,'Cliente'),amount,route:g.id-1,
-      date:saleDate,advisor:g.advisor,basePaid:0,cancelledOn,importGroup:type==='sale.import'?g.id:null});
+     s.sales.push({id:Math.max(0,...s.sales.map(x=>x.id))+1,folio,name:required(data.name,'Cliente'),amount,
+      date:saleDate,advisor:g.advisor,basePaid:0,cancelledOn});
     }
     break;
    }
    case 'sale.attendance':{
     const g=openGroup(s,data.group),sale=s.sales.find(v=>v.id===Number(data.sale)),operation=s.operations.find(o=>o.sale===sale?.id);
-    if(!sale||sale.advisor!==g.advisor||(operation?.group??sale.importGroup??g.id)!==g.id||sale.cancelledOn||operation?.saldo===0)
+    if(!sale||sale.advisor!==g.advisor||(operation?.group??g.id)!==g.id||sale.cancelledOn||operation?.saldo===0)
      throw new Error('El folio no está pendiente en este corte.');
-    sale.absent=!!data.absent;
-    sale.importGroup??=g.id;break;
+    s.absences=s.absences.filter(a=>a.group!==g.id||a.sale!==sale.id);
+    if(data.absent)s.absences.push({group:g.id,sale:sale.id,balance:operation?.saldo??sale.amount});
+    break;
    }
    case 'difference.create':{
     openGroup(s,data.group);

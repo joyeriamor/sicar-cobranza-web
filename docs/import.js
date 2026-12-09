@@ -231,7 +231,7 @@ function importView(){
   if(!ledger.groups.some(g=>g.open))return head('Importar ventas','Selecciona un archivo de SICAR.')+'<p class="empty">Necesitas un grupo abierto para importar ventas.</p>';
   const group=workGroup()||ledger.groups.find(g=>g.open);
   const advisor=ledger.advisors.find(a=>a.id===group?.advisor);
-  return head('Importar ventas','Revisa el archivo antes de guardar las ventas. Se reconoce Excel .xlsx y PDF con texto.')
+  return head('Importar ventas','Importa Excel .xlsx o PDF con texto. El grupo seleccionado indica el asesor del archivo. Cada folio se asigna al corte cuando registras su cobro.')
     +`<section class="panel report-card"><form id="sales-import"><div class="form-grid">${groupSelect()}
     <label>Archivo de ventas<input type="file" id="sales-file" accept=".xlsx,.pdf" required></label></div>
     <p id="import-advisor" class="muted">${advisor?`Asesor: ${esc(advisorCaption(advisor))}${advisor.routeNumber?'':' · Ruta sin asignar'}`:''}</p>
@@ -245,8 +245,7 @@ function showImportPreview(result,advisor){
   const rows = result.rows.flatMap(row=>{
     const folio=AmorWorkflow.importFolio(row.folio,advisor.name);
     const prior=known.get(row.date+'|'+row.folio)||known.get(row.date+'|'+folio);
-    const unassigned=prior&&!prior.importGroup&&!operationFor(prior);
-    return !prior||unassigned||(row.cancellation&&!prior.cancelledOn)?[{row,folio:prior?.folio||folio}]:[];
+    return !prior||(row.cancellation&&!prior.cancelledOn)?[{row,folio:prior?.folio||folio}]:[];
   });
   const existing = result.rows.length-rows.length;
   const {negative=0,zero=0} = result.omittedTotals??{};
@@ -314,7 +313,7 @@ document.addEventListener('submit',async event=>{
       result={insertadas:rows.length,duplicadas:0,canceladas:rows.filter(row=>row.cancellation).length};
     }
     clearImportPreview();
-    toast(`${result.insertadas} ventas nuevas · ${result.duplicadas} duplicadas omitidas${result.vinculadas?` · ${result.vinculadas} vinculadas al corte`:''}${result.canceladas?` · ${result.canceladas} marcadas como canceladas`:''}.`);
+    toast(`${result.insertadas} ventas nuevas · ${result.duplicadas} duplicadas omitidas${result.canceladas?` · ${result.canceladas} marcadas como canceladas`:''}.`);
   }catch(error){status.textContent=error.message;save.disabled=false;}
 });
 }

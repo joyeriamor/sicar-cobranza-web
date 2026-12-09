@@ -20,12 +20,12 @@ function stateBadge(state){
  const tone={Pendiente:'pendiente',Liquidado:'liquidado',Cancelado:'cancelled','Con abonos':'gray','No llegó':'pendiente'};
  return `<span class="pill ${tone[state]||'gray'}">${esc(state)}</span>`;
 }
-const status=s=>s.cancelledOn?'Cancelado':balance(s)===0?'Liquidado':s.absent?'No llegó':paid(s)>0?'Con abonos':'Pendiente';
+const status=s=>s.cancelledOn?'Cancelado':balance(s)===0?'Liquidado':absenceInGroup(s,attendanceGroup(s)?.id)?'No llegó':paid(s)>0?'Con abonos':'Pendiente';
 const initials=s=>String(s).trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('');
 const routeLabel=sale=>{
  const advisor=ledger.advisors.find(a=>a.id===sale.advisor);
- const group=routeNames[sale.route];
- return group&&advisor?.routeNumber?`${group} · Ruta ${advisor.routeNumber}`:group||advisorCaption(advisor)||'Sin grupo asignado';
+ const group=ledger.groups.find(g=>g.id===operationFor(sale)?.group);
+ return group?groupCaption(group)+(advisor?.routeNumber?' · Ruta '+advisor.routeNumber:''):'';
 };
 const liveMode=()=>!!window.AmorRemote?.live;
 const withinCollectionDates=s=>page!=='cobranza'||(!collectionFrom&&!collectionTo)||
@@ -63,15 +63,16 @@ function updateCollectionDates(from,to){
  collectionTo=to;
  refreshTable();
 }
+const absenceInGroup=(sale,group)=>ledger.absences.some(a=>a.sale===sale.id&&a.group===group);
 function attendanceGroup(sale){
- const id=operationFor(sale)?.group??sale.importGroup??activeGroupId;
+ const id=operationFor(sale)?.group??activeGroupId;
  return ledger.groups.find(g=>g.id===id&&g.open&&g.advisor===sale.advisor&&canWriteInGroup(g.id));
 }
 function saleActions(sale){
  if(sale.cancelledOn)return '—';
  const collect=`<button class="table-action" data-pay="${sale.id}">${operationFor(sale)?'Ver cobro ↗':'Registrar cobro ↗'}</button>`;
  if(page!=='cobranza'||balance(sale)<=0||!attendanceGroup(sale))return collect;
- const action=sale.absent?'Quitar «No llegó»':'Marcar «No llegó»';
+ const action=absenceInGroup(sale,attendanceGroup(sale)?.id)?'Quitar «No llegó»':'Marcar «No llegó»';
  return `<div class="commission-actions">${collect}<button class="table-action" data-attendance="${sale.id}">${action}</button></div>`;
 }
 document.addEventListener('click',async event=>{
@@ -82,13 +83,13 @@ document.addEventListener('click',async event=>{
  if(!group)return;
  button.disabled=true;
  try{
-  const data={sale:sale.id,group:group.id,absent:!sale.absent};
+  const data={sale:sale.id,group:group.id,absent:!absenceInGroup(sale,group.id)};
   if(liveMode())await window.AmorRemote.command('sale.attendance',data);
   else commitCommand('sale.attendance',data);
  }catch(error){toast(error.message);}
  finally{button.disabled=false;}
 });
-function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong><small>${esc(routeLabel(s))}</small></div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td><td>${stateBadge(status(s))}</td><td>${saleActions(s)}</td></tr>`).join('');}
+function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong>${routeLabel(s)?`<small>${esc(routeLabel(s))}</small>`:''}</div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td><td>${stateBadge(status(s))}</td><td>${saleActions(s)}</td></tr>`).join('');}
 function table(list){return `<div class="table-scroll"><table><thead><tr><th>CLIENTE / RUTA</th><th>FOLIO</th>${page==='cobranza'?'<th>FECHA DE VENTA</th>':''}<th>VENTA</th><th>SALDO</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>${rows(list)}</tbody></table>${list.length?'':'<div class="empty">No hay ventas que coincidan con estos filtros.</div>'}</div>`;}
 function routeTitle(index){
  if(!liveMode())return 'Ruta '+String(index+1).padStart(2,'0');
@@ -191,8 +192,29 @@ function settings(){
   </div><p role="status" class="management-error"></p><div class="dialog-actions">
     <button type="submit" class="button primary">Cambiar mi contraseña</button>
   </div></form></section>`:'';
- return head('Configuración',text,action)+account;
+ const reset=liveMode()&&window.AmorRemote.admin?`<section class="panel report-card">
+  <h2>Reiniciar datos de operación</h2>
+  <p>Elimina de forma permanente folios, grupos, cobros, abonos, comisiones, arqueos y demás movimientos. Conserva los asesores, sus números de ruta y las cuentas de usuario.</p>
+  <form id="reset-operation">${field('confirmation','Escribe BORRAR DATOS para confirmar','text','','autocomplete="off" maxlength="12" pattern="BORRAR DATOS"')}
+   <p class="management-error" role="alert"></p><div class="dialog-actions"><button type="submit" class="button secondary danger-button">Borrar datos de operación</button></div>
+  </form></section>`:'';
+ return head('Configuración',text,action)+account+reset;
 }
+document.addEventListener('submit',async event=>{
+ const form=event.target;
+ if(form.id!=='reset-operation')return;
+ event.preventDefault();
+ if(!window.AmorRemote?.admin)return;
+ const save=form.querySelector('button[type="submit"]');
+ if(save.disabled)return;
+ const confirmation=form.elements.confirmation.value;
+ save.disabled=true;
+ try{
+  await window.AmorRemote.command('operation.reset',{confirmation});
+  toast('Operación reiniciada. Asesores y usuarios conservados.');
+ }catch(error){form.querySelector('.management-error').textContent=error.message;}
+ finally{save.disabled=false;}
+});
 function availableSection(key){return !!sections[key]&&(key!=='usuarios'||window.AmorRemote?.admin);}
 function render(){
  if(!availableSection(page))page='resumen';
