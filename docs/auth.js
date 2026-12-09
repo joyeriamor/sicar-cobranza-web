@@ -38,7 +38,6 @@
     byId('session-role').textContent=role==='admin'?'Administrador':'Usuario';
     byId('session-avatar').textContent=name.trim().slice(0,2).toUpperCase();
     byId('session-banner').textContent='Operación en Supabase · Los movimientos confirmados están disponibles en otros dispositivos.';
-    byId('session-sidebar').textContent='Operación de SICAR Cobranza';
     byId('session-footer').textContent='SICAR Cobranza · Supabase';
     if(typeof requireWorkspace==='function')requireWorkspace(role);
   }

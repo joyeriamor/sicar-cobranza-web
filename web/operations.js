@@ -145,7 +145,7 @@ async function submitRemoteOperation(){
 const bonusTypes=['Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar'];
 function bonosView(){
   const selected=routeFilter===''?Math.max(0,ledger.groups.findIndex(g=>g.id===activeGroupId)):Number(routeFilter);
-  const group=ledger.groups[selected]||ledger.groups[0];
+  const group=window.AmorRemote?.live?workGroup():ledger.groups[selected]||ledger.groups[0];
   if(!group)return head('Bonos','Consulta los objetivos por grupo.')+'<p class="empty">Aún no hay grupos disponibles.</p>';
   const documents=ledger.operations.filter(o=>o.group===group.id).map(o=>{
     const sale=sales.find(s=>s.id===o.sale);
@@ -165,7 +165,7 @@ function bonosView(){
       <button class="button secondary" type="submit">Registrar ${esc(type.toLowerCase())}</button></div></form>`;
   };
   return head('Bonos por grupo','Cuenta el documento elegible de mayor importe de cada persona.')
-    +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(groupCaption(g))}</option>`).join('')}</select></label>
+    +`<section class="panel report-card"><h2>${esc(groupCaption(group))}</h2>
       <dl class="calculation"><div><dt>Personas con mínimo $1,000</dt><dd>${b.nivel}</dd></div>
         <div><dt>Candidatas con mínimo $1,500</dt><dd>${b.personasMinimo1500}</dd></div></dl>
       <h2>Bono de Casa · ${mxn(b.bonoCasa)}</h2>${register('casa','Bono de Casa',b.bonoCasa)}
@@ -177,6 +177,3 @@ function bonosView(){
         :'<p class="empty">Aún no se autorizan premios en este grupo.</p>'}
       ${group.open?'':'<p class="muted">El corte está cerrado.</p>'}</section>`;
 }
-document.addEventListener('change',event=>{
-  if(event.target.id==='bonus-route'){routeFilter=event.target.value;render();}
-});

@@ -9,7 +9,7 @@ function start(storage=new Map()){
  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){},remove(){}},addEventListener(){},querySelector:s=>node(s==='form'?'work-form':s),reset(){},focus(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
  const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelector:node,querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
  const context=vm.createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},location:{hash:''},window:{addEventListener(){},scrollTo(){}},setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout(){},console,Intl,Date,crypto:{randomUUID:()=>String(Math.random())},confirm:()=>true});
- for(const file of ['business-rules.js','workflow.js','management.js','operations.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
+ for(const file of ['business-rules.js','workflow.js','management.js','operations.js','reports.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  return {run:s=>vm.runInContext(s,context),node,storage,handlers};
 }
 function capture(a,sale,type,payment,applied='1200'){
@@ -33,6 +33,29 @@ test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el
 });
 test('Application renders all sections without runtime errors',()=>{
  const a=start();for(const section of ['resumen','rutas','grupos','nuevaVenta','movimientos','ventas','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
+});
+test('La botonera sigue el orden del escritorio y sus permisos',()=>{
+ const a=start();
+ const labels=()=>Array.from(a.node('nav').innerHTML.matchAll(/>([^<>]+)<\/(?:a|button)>/g),m=>m[1]);
+ a.run("window.AmorRemote={live:true,admin:false};render()");
+ assert.deepEqual(labels(),['Importar Excel','Cobros','Cierres','Cerrar corte','Seleccionar']);
+ assert.match(a.node('main').innerHTML,/Búsqueda de clientes/);
+ a.run("setWorkspace('demo-advisor',2)");
+ assert.deepEqual(labels(),['Importar Excel','Operaciones','Bonos','Cobros','Cierres','Cerrar corte','Seleccionar']);
+ a.run("window.AmorRemote.admin=true;render()");
+ assert.equal(labels().at(-1),'Admin');
+});
+
+test('Cobros y Cierres son consultas, y Cerrar corte usa el grupo activo',()=>{
+ const a=start();
+ a.run("setWorkspace('demo-advisor',3); page='cobros';render()");
+ assert.match(a.node('main').innerHTML,/Consulta de cobros/);
+ a.run("page='cierres';render()");
+ assert.match(a.node('main').innerHTML,/Consulta de cierres/);
+ assert.doesNotMatch(a.node('main').innerHTML,/data-command="group.close"/);
+ a.run("cutGroup=2;page='cerrar-corte';render()");
+ assert.match(a.node('main').innerHTML,/data-command="group.close"/);
+ assert.match(a.node('main').innerHTML,/name="group" value="3"/);
 });
 test('Partial Especial, reload, settlement, commission, no duplicate',()=>{
  const a=start();capture(a,1,'Especial','500');assert.equal(a.run('ledger.payments.length'),1);assert.equal(a.run('ledger.commissions.length'),0);assert.equal(a.run('balance(sales[0])'),700);

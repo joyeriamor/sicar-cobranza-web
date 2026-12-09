@@ -44,3 +44,22 @@ footer{align-items:center}
 .welcome-logo{width:80px}
 }
 @media(max-width:640px){footer{align-items:flex-start}}
+
+.shell{margin-left:0}
+.header-left .brand{margin:0;flex:none}
+.header-logo{width:62px}
+.account-link{font-size:11px;white-space:nowrap}
+.application-menu{display:flex;flex-wrap:wrap;gap:8px;padding:11px clamp(18px,4vw,40px);background:var(--surface);border-bottom:1px solid var(--line)}
+.application-menu a,.application-menu button{display:inline-flex;align-items:center;min-height:38px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.application-menu a:hover,.application-menu button:hover{background:var(--sidebar-hover);color:var(--accent-text)}
+.application-menu a[aria-current="page"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.client-filters{display:grid;grid-template-columns:minmax(140px,2fr) repeat(3,minmax(110px,1fr));gap:10px;align-items:end}
+.client-filters label{display:grid;gap:5px}
+@media(max-width:760px){
+.header-logo{width:47px}
+.header-left .breadcrumb{display:none}
+.application-menu{gap:6px}
+.application-menu a,.application-menu button{padding-inline:9px}
+.client-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:365px){.header-right .avatar{display:none}}
