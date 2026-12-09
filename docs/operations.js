@@ -27,7 +27,11 @@ function operationDialog(){
   document.getElementById('op-sale').addEventListener('change',loadOperation);
   document.getElementById('op-type').addEventListener('change',previewOperation);
   document.getElementById('op-correct').addEventListener('click',()=>loadOperation(true));
-  document.querySelectorAll('[data-close-operation]').forEach(b=>b.addEventListener('click',()=>document.getElementById('operation-dialog').close()));
+  const dialog=document.getElementById('operation-dialog');
+  document.querySelectorAll('[data-close-operation]').forEach(b=>b.addEventListener('click',()=>{
+    if(!dialog.dataset.saving)dialog.close();
+  }));
+  dialog.addEventListener('cancel',event=>{if(dialog.dataset.saving)event.preventDefault();});
   document.getElementById('operation-form').addEventListener('submit',submitOperation);
 }
 let activeSale,activeOperation,correctingOperation=false;
@@ -116,31 +120,55 @@ function submitOperation(event){
     if(r.comisionElegible&&!existingCommission)next.commissions.push({id:'sale-'+activeSale.id,group:operation.group,paid:false,sale:activeSale.id,amount:r.comisionPromotora,tipo:r.tipo,date,selected:false});
     else if(r.comisionElegible&&existingCommission&&!existingCommission.paid){next.commissions=next.commissions.map(c=>c.sale===activeSale.id?{...c,amount:r.comisionPromotora}:c);}
     next.audit=[...ledger.audit,{id:crypto.randomUUID(),date,group:operation.group,action:activeOperation?'cobro.abono':'cobro.registro',before:activeOperation||null,after:operation}];
-    saveLedger(next);document.getElementById('operation-dialog').close();render();toast('Cobro guardado en este navegador.');
+    saveLedger(next);document.getElementById('operation-dialog').close();render();
+    const commission=confirmSettlementCommission(activeSale,operation);
+    if(!commission){toast('Cobro guardado en este navegador.');return;}
+    try{
+      commitCommand('commission.select',{id:commission.id});
+      toast('Cobro guardado. Comisión marcada para pago.');
+    }catch(e){toast(`Cobro guardado. Revisa la selección en Comisiones. ${e.message}`);}
   }catch(e){document.getElementById('op-error').textContent=e.message;}
+}
+function confirmSettlementCommission(sale,cobro){
+  if(!cobro||cobro.saldo!==0||cobro.pagoCliente<=0||sales.find(s=>s.id===sale.id)?.cancelledOn)return null;
+  const commission=ledger.commissions.find(c=>c.sale===sale.id&&c.group===cobro.group);
+  if(!commission||commission.paid||commission.selected||commission.amount<=0)return null;
+  return confirm(`La venta del folio ${sale.folio} quedó liquidada.\n\n¿Deseas marcar la comisión de ${sale.name} por ${mxn(commission.amount)} para pago?`)
+    ?commission:null;
 }
 async function submitRemoteOperation(){
   const save=document.getElementById('op-save');
   const error=document.getElementById('op-error');
-  if(save.disabled)return;
+  const dialog=document.getElementById('operation-dialog');
+  if(save.disabled||dialog.dataset.saving)return;
+  const sale=activeSale,previous=activeOperation,correction=correctingOperation;
   try{
-    if(sales.find(s=>s.id===activeSale.id)?.cancelledOn)throw new Error('Este folio está cancelado.');
+    if(sales.find(s=>s.id===sale.id)?.cancelledOn)throw new Error('Este folio está cancelado.');
     const group=Number(document.getElementById('op-group').value);
     if(!canWriteInGroup(group))throw new Error('Selecciona este grupo como grupo de trabajo para registrar cobros.');
     const data=operationInput();
     AmorRules.validarRegistro(data);
-    if(correctingOperation&&!confirm('¿Guardar la corrección? Un cambio de modalidad o un pago corregido a cero puede sustituir la comisión anterior.'))return;
+    if(correction&&!confirm('¿Guardar la corrección? Un cambio de modalidad o un pago corregido a cero puede sustituir la comisión anterior.'))return;
     save.disabled=true;
-    const result=await window.AmorRemote.command(correctingOperation?'cobro.corregir':'cobro.guardar',{
-      group,sale:activeSale.id,version:activeOperation?.revision??null,
+    dialog.dataset.saving='true';
+    const result=await window.AmorRemote.command(correction?'cobro.corregir':'cobro.guardar',{
+      group,sale:sale.id,version:previous?.revision??null,
       tipo:data.tipo,nota:data.nota,aplicado:data.aplicado,pase:data.pase,consigna:data.consigna,
       especial:data.especial,pago:data.pago,method:document.getElementById('op-method').value,
       notes:document.getElementById('op-notes').value.trim()
     });
-    document.getElementById('operation-dialog').close();
-    toast(result.regalo?'Regalo confirmado sin movimiento financiero.':correctingOperation?'Corrección guardada.':'Cobro guardado en Supabase.');
+    dialog.close();
+    if(result.regalo){toast('Regalo confirmado sin movimiento financiero.');return;}
+    const notice=correction?'Corrección guardada.':'Cobro guardado.';
+    const cobro=operationFor(sale);
+    const commission=(!correction||previous?.tipo===cobro?.tipo)?confirmSettlementCommission(sale,cobro):null;
+    if(!commission){toast(notice);return;}
+    try{
+      const marked=await window.AmorRemote.command('commission.mark',{id:commission.id,amount:commission.amount});
+      toast(`${notice} ${marked.pagada?'La comisión ya está pagada.':'Comisión marcada para pago.'}`);
+    }catch(e){toast(`${notice} Revisa la selección en Comisiones. ${e.message}`);}
   }catch(e){error.textContent=e.message;}
-  finally{save.disabled=false;}
+  finally{delete dialog.dataset.saving;save.disabled=false;}
 }
 const bonusTypes=['Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar'];
 function bonosView(){

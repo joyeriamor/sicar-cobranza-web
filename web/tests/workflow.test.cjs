@@ -15,8 +15,47 @@ function start(storage=new Map()){
 function capture(a,sale,type,payment,applied='1200'){
  a.run(`activeSale=sales.find(s=>s.id===${sale}); activeOperation=operationFor(activeSale);`);
  for(const [id,value] of Object.entries({'op-type':type,'op-note':'0','op-applied':applied,'op-exchange':'0','op-consigna':'0','op-special':'0','op-payment':payment,'op-method':'Efectivo','op-notes':'Prueba'}))a.node(id).value=value;
- a.run('submitOperation({preventDefault(){}})');
+ return a.run('submitOperation({preventDefault(){}})');
 }
+for(const type of ['Especial','Consigna'])test(`Marca la comisión de ${type} al confirmar la liquidación`,()=>{
+ const a=start();
+ a.run("var avisos=[];confirm=mensaje=>{avisos.push(mensaje);return true;};");
+ capture(a,1,type,'500');
+ assert.equal(a.run('avisos.length'),0);
+ capture(a,1,type,String(a.run('balance(sales[0])')));
+ assert.equal(a.run('avisos.length'),1);
+ assert.match(a.run('avisos[0]'),/liquidada.*marcar la comisión/s);
+ assert.equal(a.run('ledger.commissions[0].selected'),true);
+ assert.equal(a.run('ledger.commissions[0].paid'),false);
+});
+test('Responder No conserva el cobro y deja la comisión pendiente',()=>{
+ const a=start();
+ a.run('confirm=()=>false');
+ capture(a,1,'Especial','1200');
+ assert.equal(a.run('balance(sales[0])'),0);
+ assert.equal(a.run('ledger.commissions[0].selected'),false);
+ assert.equal(a.run('ledger.commissions[0].paid'),false);
+});
+test('El aviso usa la comisión confirmada por el servidor y solo solicita marcarla',async()=>{
+ const a=start();
+ a.node('op-group').value='1';
+ a.run(`var requests=[],avisos=[];
+  confirm=mensaje=>{avisos.push(mensaje);return true;};
+  window.AmorRemote={live:true,admin:true,async command(accion,datos){
+   requests.push([accion,datos]);
+   if(accion==='cobro.guardar'){
+    ledger.operations.push({sale:1,group:1,saldo:0,pagoCliente:1200});
+    ledger.commissions.push({sale:1,group:1,id:'77',amount:120,selected:false,paid:false});
+    return {id:1};
+   }
+   return {seleccionada:true,pagada:false};
+  }};`);
+ await capture(a,1,'Especial','1200');
+ assert.equal(a.run("requests.map(r=>r[0]).join()"),'cobro.guardar,commission.mark');
+ assert.equal(a.run('JSON.stringify(requests[1][1])'),'{"id":"77","amount":120}');
+ assert.match(a.run('avisos[0]'),/\$120\.00/);
+ assert.equal(a.node('operation-dialog').open,false);
+});
 test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el cobro',()=>{
  const a=start();
  a.run("commitCommand('sale.create',{group:1,folio:'31646',name:'Cliente de prueba',date:'2026-11-05',amount:10400});");
