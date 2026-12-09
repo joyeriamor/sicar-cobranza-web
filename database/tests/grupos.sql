@@ -114,15 +114,15 @@ begin
     jsonb_build_object('group',diciembre,'name','Cliente de diciembre','folio','123','date','2026-12-08','amount',100))->>'id')::bigint;
   begin
     perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-      'group',diciembre,'sale',venta,'version',null,'tipo','Especial','aplicado','100','method','Efectivo','pago','100'));
-    raise exception 'La liquidación permitió guardar sin folio de nota de crédito.';
+      'group',diciembre,'sale',venta,'version',null,'tipo','Consigna','aplicado','100','method','Efectivo','pago','100'));
+    raise exception 'La liquidación de Consigna permitió guardar sin folio de nota de crédito.';
   exception when invalid_parameter_value then
     if sqlerrm not like 'Folio de la nota de crédito%' then raise; end if;
   end;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-    'group',diciembre,'sale',venta,'version',null,'tipo','Especial','aplicado','100','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','100'));
+    'group',diciembre,'sale',venta,'version',null,'tipo','Especial','aplicado','100','method','Efectivo','pago','100'));
   perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',diciembre,'cash',100,'deposit',0));
-  if (select folio_nota_credito from public.cobranzas where id_venta=venta) is distinct from 'NC-PRUEBA'
+  if (select folio_nota_credito from public.cobranzas where id_venta=venta) is distinct from '123'
     or (select cerrado_por from public.grupos where id=diciembre) is distinct from 'Operador' then
     raise exception 'No guardó el folio o el responsable del corte.';
   end if;
@@ -155,6 +155,7 @@ begin
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
     'group',enero,'sale',sin_cobro,'version',null,'tipo','Especial','aplicado','300','method','Efectivo','pago','50'));
   if not exists(select 1 from public.abonos where id_venta=sin_cobro and id_grupo=enero)
+    or (select folio_nota_credito from public.cobranzas where id_venta=sin_cobro) is distinct from 'ASE0031646'
     or not exists(select 1 from public.inasistencias_corte where id_grupo=diciembre and id_venta=sin_cobro) then
     raise exception 'El primer abono no asignó el corte correcto o se perdió la ausencia histórica.';
   end if;

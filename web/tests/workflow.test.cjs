@@ -36,25 +36,37 @@ test('Responder No conserva el cobro y deja la comisión pendiente',()=>{
  assert.equal(a.run('ledger.commissions[0].selected'),false);
  assert.equal(a.run('ledger.commissions[0].paid'),false);
 });
-test('La liquidación requiere folio, conserva los abonos previos, y exporta los folios del mismo corte',()=>{
+test('Especial usa el folio de la venta desde el primer abono y en el reporte del corte',()=>{
  const a=start();
  a.run(`ledger.absences.push({group:1,sale:sales[1].id,balance:sales[1].amount});
   ledger.groups[0].closedBy='Usuario de prueba';`);
  capture(a,1,'Especial','200','1200','');
+ assert.equal(a.run('ledger.operations[0].creditNoteFolio'),'V-01042');
  capture(a,1,'Especial','1000','1200','');
- assert.match(a.node('op-error').textContent,/folio de la nota de crédito/);
- assert.equal(a.run('paid(sales[0])'),200);
- capture(a,1,'Especial','1000','1200','00174');
- a.run(`Object.assign(ledger.commissions[0],{paid:true,paidAt:'2026-12-08T21:00:00Z'});
+ assert.equal(a.run('paid(sales[0])'),1200);
+ a.run(`ledger.operations[0].creditNoteFolio='CAPTURADO-ANTES';
+  Object.assign(ledger.commissions[0],{paid:true,paidAt:'2026-12-08T21:00:00Z'});
   var exportRows=buildCutExport(ledger.groups[0]);
   var details=exportRows.filter(r=>r.kind==='detail').map(r=>r.values);`);
  assert.equal(a.run('details.length'),2);
- assert.equal(a.run('details[0].B'),'00174');
+ assert.equal(a.run('details[0].B'),'V-01042');
+ assert.equal(a.run('details[0].B'),a.run('details[0].C'));
  assert.equal(a.run('details[0].M'),120);
  assert.equal(a.run('details[0].J'),0);
  assert.equal(a.run('details[1].Q'),'NO LLEGÓ');
  assert.equal(a.run('details[1].R'),a.run('sales[1].amount'));
  assert.equal(a.run("exportRows.find(r=>r.values.D?.startsWith('CORTE POR')).values.D"),'CORTE POR: Usuario de prueba');
+});
+test('Consigna pide y conserva el folio de crédito al pasar a liquidada',()=>{
+ const a=start();
+ capture(a,1,'Consigna','200','1200','');
+ const balance=String(a.run('balance(sales[0])'));
+ capture(a,1,'Consigna',balance,'1200','');
+ assert.match(a.node('op-error').textContent,/folio de la nota de crédito/);
+ assert.equal(a.run('paid(sales[0])'),200);
+ capture(a,1,'Consigna',balance,'1200','00174');
+ assert.equal(a.run('balance(sales[0])'),0);
+ assert.equal(a.run("buildCutExport(ledger.groups[0]).find(row=>row.kind==='detail').values.B"),'00174');
 });
 test('El aviso usa la comisión confirmada por el servidor y solo solicita marcarla',async()=>{
  const a=start();

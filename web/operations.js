@@ -65,7 +65,7 @@ function loadOperation(correction=false){
   document.getElementById('op-type').value=prior?.tipo||'Consigna';
   document.getElementById('op-type').disabled=!!prior&&!correctingOperation;
   document.getElementById('op-note').value=prior?.nota||0;
-  document.getElementById('op-credit-folio').value=prior?.creditNoteFolio||'';
+  document.getElementById('op-credit-folio').value=prior?.tipo==='Consigna'?prior.creditNoteFolio||'':'';
   document.getElementById('op-applied').value=prior?.montoBase??activeSale.amount;
   document.getElementById('op-exchange').value=prior?.pase||0;
   document.getElementById('op-consigna').value=prior?.input?.consigna||0;
@@ -80,11 +80,12 @@ function operationInput(){
   return {monto:activeSale.amount,tipo:val('op-type'),nota:val('op-note'),aplicado:val('op-applied'),pase:val('op-exchange'),consigna:val('op-consigna'),especial:val('op-special'),pago:val('op-payment'),acumulado:activeOperation?.pagoCliente||0,existe:!!activeOperation&&!correctingOperation,netoAjustado:correctingOperation?undefined:activeOperation?.montoNeto,correccion:correctingOperation};
 }
 function needsCreditFolio(result){
-  const eligible=['Especial','Consigna'].includes(result.tipo)&&result.saldo===0;
+  const eligible=result.tipo==='Consigna'&&result.saldo===0;
   return eligible&&(!activeOperation||activeOperation.saldo!==0||activeOperation.tipo!==result.tipo);
 }
 function readCreditFolio(result){
-  if(!['Especial','Consigna'].includes(result.tipo)||result.saldo!==0)return '';
+  if(result.tipo==='Especial')return activeSale.folio;
+  if(result.tipo!=='Consigna'||result.saldo!==0)return '';
   const folio=document.getElementById('op-credit-folio').value.trim();
   if(needsCreditFolio(result)&&!folio)throw new Error('Captura el folio de la nota de crédito generada al liquidar.');
   if(folio.length>80)throw new Error('El folio de la nota de crédito admite hasta 80 caracteres.');
@@ -107,7 +108,7 @@ function previewOperation(){
     const r=AmorRules.validarRegistro(input);
     const required=needsCreditFolio(r);
     const creditField=document.getElementById('op-credit-folio');
-    const showCredit=required||(['Especial','Consigna'].includes(r.tipo)&&r.saldo===0&&(correctingOperation||!!activeOperation?.creditNoteFolio));
+    const showCredit=required||(r.tipo==='Consigna'&&r.saldo===0&&(correctingOperation||!!activeOperation?.creditNoteFolio));
     document.getElementById('op-credit-folio-label').hidden=!showCredit;
     creditField.required=required;
     creditField.readOnly=!required&&!correctingOperation;

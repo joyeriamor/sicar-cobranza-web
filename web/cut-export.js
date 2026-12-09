@@ -58,8 +58,9 @@ function buildCutExport(group){
   const specialPay=roundMoney(amount-consignmentPay),specialFee=roundMoney(commission-consignmentFee);
   const state=cancelled?'CANCELADO':absence?'NO LLEGÓ':pending>0&&amount===0?'PENDIENTE':'';
   const statusInTotal=!!state&&amount===0&&commission===0;
+  const creditFolio=type==='Especial'&&(operation||paymentTotals.has(sale.id))?sale.folio:operation?.creditNoteFolio;
   rows.push(cutLine('detail',{
-   A:i+1,B:operation?.creditNoteFolio||(state&&state!=='PENDIENTE'?state:operation?.tipo),C:sale.folio,D:sale.name,E:operation?.nota,F:sale.amount,
+   A:i+1,B:creditFolio||(state&&state!=='PENDIENTE'?state:operation?.tipo),C:sale.folio,D:sale.name,E:operation?.nota,F:sale.amount,
    G:operation?.montoNeto,H:operation?.gananciaVendedora,I:consignmentPay,J:consignmentFee,K:roundMoney(consignmentPay-consignmentFee),
    L:specialPay,M:specialFee,N:amount,O:commission,P:roundMoney(specialPay-specialFee),
    Q:statusInTotal?state:roundMoney(amount-commission),R:pending
