@@ -22,6 +22,26 @@ test('Especial requiere liquidar para generar comisión',()=>{
  const r=calc('Especial',2000,{aplicado:1200,pago:500});assert.equal(r.comisionPromotora,120);assert.equal(r.saldo,700);assert.equal(r.comisionElegible,false);
  const end=calc('Especial',2000,{aplicado:1200,acumulado:500,existe:true,pago:700});assert.equal(end.comisionElegible,true);assert.equal(end.pagoCliente,1200);
 });
+test('Especial redondea el total al peso y mantiene la base exacta para comisión',()=>{
+ const half=calc('Especial',747.50);
+ assert.equal(half.totalAPagar,748);
+ assert.equal(half.pagoCliente,748);
+ assert.equal(half.montoBase,747.50);
+ assert.equal(half.saldo,0);
+ assert.equal(calc('Especial',747.49).totalAPagar,747);
+ assert.equal(calc('Especial',104.50).comisionPromotora,10);
+});
+test('Los abonos de Especial respetan el total que se guardó en su primer cobro',()=>{
+ const first=calc('Especial',747.50,{pago:200.25});
+ assert.equal(first.saldo,547.75);
+ const end=calc('Especial',747.50,{aplicado:747.50,existe:true,acumulado:200.25,totalEspecialGuardado:748,pago:547.75});
+ assert.equal(end.abonoActual,547.75);
+ assert.equal(end.pagoCliente,748);
+ assert.equal(end.saldo,0);
+ const previous=calc('Especial',747.50,{aplicado:747.50,existe:true,acumulado:747.50,totalEspecialGuardado:747.50,pago:0.50});
+ assert.equal(previous.abonoActual,0);
+ assert.equal(previous.saldo,0);
+});
 test('Especial/Consigna ejemplo explícito de fuente 390 = 72 + 210 + 108',()=>{
  const r=calc('Especial/Consigna',390,{consigna:72,especial:210});assert.equal(r.ajuste,108);assert.equal(r.pagoCliente,282);assert.equal(r.saldo,0);assert.equal(r.comisionPromotora,28);assert.equal(r.gananciaVendedora,0);
 });

@@ -87,7 +87,7 @@ begin
   perform set_config('request.jwt.claim.sub',operador,true);
   importacion := jsonb_build_object(
     'group',diciembre,'rows',jsonb_build_array(
-      jsonb_build_object('folio','0031646','date','2026-12-08','name','Cliente de importación','amount',300)));
+      jsonb_build_object('folio','0031646','date','2026-12-08','name','Cliente de importación','amount',747.50)));
   resultado := public.sicar_ejecutar(gen_random_uuid(),'sale.import',importacion);
   if (resultado->>'insertadas')::int<>1 or not exists (
     select 1 from public.ventas where folio='ASE0031646' and id_asesor=asesor and id_grupo_importacion is null
@@ -153,11 +153,20 @@ begin
   end if;
   enero := (public.sicar_ejecutar(gen_random_uuid(),'group.create',datos)->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
-    'group',enero,'sale',sin_cobro,'version',null,'tipo','Especial','aplicado','300','method','Efectivo','pago','50'));
+    'group',enero,'sale',sin_cobro,'version',null,'tipo','Especial','aplicado','747.50','method','Efectivo','pago','50'));
   if not exists(select 1 from public.abonos where id_venta=sin_cobro and id_grupo=enero)
     or (select folio_nota_credito from public.cobranzas where id_venta=sin_cobro) is distinct from 'ASE0031646'
     or not exists(select 1 from public.inasistencias_corte where id_grupo=diciembre and id_venta=sin_cobro) then
     raise exception 'El primer abono no asignó el corte correcto o se perdió la ausencia histórica.';
+  end if;
+  if not exists(select 1 from public.cobranzas where id_venta=sin_cobro and monto_base=747.50 and saldo=698) then
+    raise exception 'Especial no redondeó el importe a 748.';
+  end if;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+    'group',enero,'sale',sin_cobro,'version',(select version from public.cobranzas where id_venta=sin_cobro),
+    'tipo','Especial','method','Efectivo','pago','698'));
+  if not exists(select 1 from public.cobranzas where id_venta=sin_cobro and pago_cliente=748 and saldo=0) then
+    raise exception 'La liquidación no conservó el total redondeado del primer abono.';
   end if;
   begin
     perform public.sicar_ejecutar(reinicio,'operation.reset','{"confirmation":"BORRAR DATOS"}');

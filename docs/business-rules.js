@@ -36,7 +36,10 @@
       comision=porcentaje(base,base>=500000?10:base>=100000?15:0);
       total=entero(neto-ganancia);
     }else if(tipo==='Especial'){
-      base=Math.min(centavos(input.aplicado??neto/100),neto);total=base;comision=porcentaje(base,10);
+      base=Math.min(centavos(input.aplicado??neto/100),neto);
+      total=base>0&&input.existe&&!input.correccion&&input.totalEspecialGuardado!=null
+        ?centavos(input.totalEspecialGuardado):entero(base);
+      comision=porcentaje(base,10);
     }else if(tipo==='Especial/Consigna'){
       base=centavos(input.consigna||0)+centavos(input.especial||0);total=base;
       ajuste=positivo(neto-base);comision=porcentaje(base,10);
