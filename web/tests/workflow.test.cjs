@@ -129,7 +129,41 @@ test('Liquidado aparece con el indicador destacado en Cobranza y el reporte',()=
  const a=start();
  capture(a,1,'Especial','1200');
  assert.match(a.run('table([sales[0]])'),/class="pill liquidado">Liquidado/);
- assert.match(a.run("reportsTable(reportRows('cobros'))"),/class="pill liquidado">Liquidado/);
+ assert.match(a.run("reportState.kind='cobros';reportsTable(reportRows('cobros'))"),/class="pill liquidado">Liquidado/);
+});
+test('Reporte general filtra por fecha de venta, asesor y corte e incluye las canceladas',()=>{
+ const a=start();
+ a.run(`window.AmorRemote={live:true,admin:true};page='reportes';
+  ledger.advisors=[{id:'1',name:'Andrea'},{id:'2',name:'Laura'}];
+  ledger.groups[0].advisor='1';ledger.groups[0].open=false;ledger.groups[1].advisor='1';
+  Object.assign(sales[0],{advisor:'1',date:'2026-11-01'});
+  Object.assign(sales[1],{advisor:'1',date:'2026-11-18'});
+  Object.assign(sales[2],{advisor:'1',date:'2026-11-30',cancelledOn:'2026-12-01'});
+  Object.assign(sales[3],{advisor:'2',date:'2026-11-15'});
+  Object.assign(sales[4],{advisor:'1',date:'2026-12-01'});
+  Object.assign(sales[5],{advisor:'1',date:'2026-11-17'});
+  ledger.operations=[{sale:1,group:1,tipo:'Especial',date:'2026-12-05T18:00:00Z',pagoCliente:500,saldo:0},
+                     {sale:6,group:2,tipo:'Consigna',pagoCliente:100,saldo:300}];
+  Object.assign(reportState,{advisor:'1',from:'2026-11-01',to:'2026-11-30'});render();`);
+ assert.equal(a.run("selectReports().map(row=>row.state).join()"),'Cancelado,Pendiente,Con abonos,Liquidado');
+ assert.match(a.node('main').innerHTML,/General de folios[\s\S]*1 cancelado[\s\S]*pill cancelled/);
+ assert.equal(a.run("reportState.cut='pendiente';selectReports().map(row=>row.cells[3]).join()"),'Sin grupo,Sin grupo,Abierto');
+ assert.equal(a.run("reportState.cut='cerrado';selectReports().map(row=>row.cells[4]).join()"),'V-01042');
+});
+test('Los reportes y su CSV fijan el asesor de trabajo para el operador',()=>{
+ const a=start();
+ a.run(`window.AmorRemote={live:true,admin:false};page='reportes';ledger.advisors[0].name='Andrea';
+  ledger.advisors.push({id:'otro',name:'Laura'});
+  Object.assign(sales[0],{advisor:'demo-advisor',date:'2026-11-15'});
+  Object.assign(sales[1],{advisor:'otro',date:'2026-11-15',cancelledOn:'2026-11-16'});
+  reportState.advisor='otro';render();`);
+ assert.equal(a.run('selectReports().length'),0);
+ a.run("workAdvisorId='demo-advisor';render()");
+ assert.match(a.node('main').innerHTML,/Asesor de trabajo.*value="Andrea" readonly/);
+ assert.doesNotMatch(a.node('main').innerHTML,/name="advisor"|V-01043/);
+ a.run("var reportCsv;csv=(name,rows)=>reportCsv=rows");
+ a.handlers.click.forEach(handler=>handler({target:{closest:s=>s==='[data-report-export]'?{}:null}}));
+ assert.equal(a.run("reportCsv.slice(1).map(row=>row[4]).join()"),'V-01042');
 });
 test('Pendiente aparece resaltado en Cobranza y en el reporte de comisiones',()=>{
  const a=start();

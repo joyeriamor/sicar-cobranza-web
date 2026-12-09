@@ -1,5 +1,6 @@
 'use strict';
 const reportColumns={
+  general:['Fecha de venta','Asesor','Grupo','Corte','Folio','Cliente','Modalidad','Venta','Cobrado','Saldo','Estado','Fecha de cancelación'],
   cobros:['Fecha','Grupo','Asesor','Folio','Cliente','Modalidad','Venta','Nota de crédito','Neto','Base','Ganancia','Ajuste','Acumulado','Saldo','Estado'],
   abonos:['Fecha','Grupo','Asesor','Folio','Cliente','Tipo','Forma de pago','Importe','Observaciones'],
   comisiones:['Fecha','Grupo','Asesor','Folio','Cliente','Concepto','Importe','Estado','Fecha de pago'],
@@ -7,12 +8,16 @@ const reportColumns={
   operaciones:['Fecha','Grupo','Asesor','Folio / Referencia','Cliente','Concepto','Importe','Pago','Diferencia','Detalle'],
   cierres:['Fecha','Grupo','Asesor','Importe del corte','Gastos','Efectivo','Depósitos','Diferencia','Estado']
 };
-const reportTitles={cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',pagadas:'Comisiones pagadas',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
-const reportState={kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''};
+const reportTitles={general:'General de folios',cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',pagadas:'Comisiones pagadas',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
+const reportState={kind:'general',group:'',advisor:'',from:'',to:'',query:'',status:'',cut:'',page:1};
+const reportPageSize=100;
 function clearReportFilters(){
   const paidReport=location.hash.split('?')[0]==='#comisiones-pagadas';
   const range=location.hash==='#comisiones-pagadas?periodo=mes'?reportMonth():{from:'',to:''};
-  Object.assign(reportState,{kind:paidReport?'pagadas':'cobros',group:'',advisor:'',...range,query:'',status:''});
+  Object.assign(reportState,{kind:paidReport?'pagadas':'general',group:'',advisor:'',...range,query:'',status:'',cut:'',page:1});
+}
+function resetReportWorkspace(){
+  Object.assign(reportState,{group:'',advisor:'',page:1});
 }
 const reportDate=value=>!value?'':/^\d{4}-\d{2}-\d{2}$/.test(value)?value:
   new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'});
@@ -21,13 +26,33 @@ function reportMonth(now=new Date()){
   const to=reportDate(now);
   return {from:to.slice(0,7)+'-01',to};
 }
-const reportStatus=kind=>({cobros:['Pendiente','Con abonos','Liquidado'],comisiones:['Pendiente','Seleccionada','Pagada'],
+const reportStatus=kind=>({general:['Pendiente','No llegó','Con abonos','Liquidado','Cancelado'],
+  cobros:['Pendiente','Con abonos','Liquidado'],comisiones:['Pendiente','Seleccionada','Pagada'],
   cierres:['Cuadrado','Faltante','Sobrante']})[kind]||[];
+
+function generalReportRows(groupIndex,advisorIndex){
+  const operations=new Map(ledger.operations.map(o=>[o.sale,o]));
+  const currentAbsences=new Set(ledger.absences.filter(a=>groupIndex.get(a.group)?.open&&
+    (!operations.has(a.sale)||operations.get(a.sale).group===a.group)).map(a=>a.sale));
+  const day=value=>reportDate(value).split('-').reverse().join('/');
+  return sales.map(s=>{
+    const operation=operations.get(s.id),group=groupIndex.get(operation?.group);
+    const cut=group?.open===false?'cerrado':'pendiente';
+    const cutLabel=group?group.open?'Abierto':'Cerrado':'Sin grupo';
+    const applied=operation?.pagoCliente??0;
+    const amount=AmorRules.informativos.includes(operation?.tipo)?0:applied,balance=s.cancelledOn?0:operation?.saldo??s.amount;
+    const state=s.cancelledOn?'Cancelado':balance===0?'Liquidado':currentAbsences.has(s.id)?'No llegó':applied>0?'Con abonos':'Pendiente';
+    return {group:group?.id,advisor:s.advisor||group?.advisor,date:reportDate(s.date),state,cut,amount,balance,
+      cells:[day(s.date),advisorIndex.get(s.advisor||group?.advisor)||'',group?groupCaption(group):'',cutLabel,
+        s.folio,s.name,operation?.tipo||'',s.amount,amount,balance,state,day(s.cancelledOn)]};
+  });
+}
 
 function reportRows(kind){
   const saleIndex=new Map(sales.map(s=>[s.id,s]));
   const groupIndex=new Map(ledger.groups.map(g=>[g.id,g]));
   const advisorIndex=new Map(ledger.advisors.map(a=>[a.id,a.name]));
+  if(kind==='general')return generalReportRows(groupIndex,advisorIndex);
   const row=(entry,fields,state='')=>{
     const group=groupIndex.get(entry.group);
     const advisor=group?.advisor||'';
@@ -96,41 +121,68 @@ function totalPaidCommissions(rows){
 
 function selectReports(){
   const r=reportState;
+  const advisor=operatorWorkspace()?workAdvisorId:r.advisor;
+  if(operatorWorkspace()&&!advisor)return [];
   return reportRows(r.kind).filter(row=>(!r.group||String(row.group)===r.group)
-    &&(!r.advisor||row.advisor===r.advisor)&&(!r.from||row.date>=r.from)&&(!r.to||row.date<=r.to)
+    &&(!advisor||row.advisor===advisor)&&(!r.from||row.date>=r.from)&&(!r.to||row.date<=r.to)
+    &&(r.kind!=='general'||!r.cut||row.cut===r.cut)
     &&(!r.status||row.state===r.status)&&(!r.query||normalize(row.cells.join(' ')).includes(normalize(r.query))))
     .sort((a,b)=>b.date.localeCompare(a.date)||(r.kind==='pagadas'?Date.parse(b.paidAt)-Date.parse(a.paidAt):0));
 }
 function reportsTable(rows){
   const cols=reportColumns[reportState.kind];
-  const emphasized={cobros:['Acumulado','Saldo'],cierres:['Importe del corte','Diferencia'],pagadas:['Comisión pagada']}[reportState.kind]||[];
+  const emphasized={general:['Cobrado','Saldo'],cobros:['Acumulado','Saldo'],cierres:['Importe del corte','Diferencia'],pagadas:['Comisión pagada']}[reportState.kind]||[];
   const cell=(value,column)=>{
-    if(column==='Estado'&&['Liquidado','Pendiente'].includes(value))return stateBadge(value);
+    if(column==='Estado'&&['Liquidado','Pendiente','Cancelado','No llegó','Con abonos'].includes(value))return stateBadge(value);
     if(typeof value!=='number')return esc(value??'');
     return emphasized.includes(column)?`<strong class="inline-total money">${mxn(value)}</strong>`:mxn(value);
   };
   return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.slice(0,100).map(row=>`<tr>${row.cells.map((c,i)=>`<td>${cell(c,cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <tbody>${rows.map(row=>`<tr>${row.cells.map((c,i)=>`<td>${cell(c,cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${rows.length?'':'<p class="empty">No hay movimientos con estos filtros.</p>'}`;
 }
 function detailedReportsView(){
   const r=reportState,rows=selectReports();
+  const general=r.kind==='general';
   const paymentsReport=r.kind==='pagadas';
+  const operator=operatorWorkspace();
+  const advisor=ledger.advisors.find(a=>a.id===workAdvisorId);
+  if(operator&&!advisor)return head('Reportes','Selecciona un asesor para consultar sus folios y movimientos.')
+    +'<p class="empty"><button type="button" class="button secondary" data-open-work>Seleccionar asesor</button></p>';
   const paidTotal=paymentsReport?totalPaidCommissions(rows):0;
+  const pageCount=Math.max(1,Math.ceil(rows.length/reportPageSize));
+  const currentPage=Math.min(r.page,pageCount);
+  const offset=(currentPage-1)*reportPageSize;
+  const visible=rows.slice(offset,offset+reportPageSize);
   const options=(list,value)=>list.map(([id,text])=>`<option value="${esc(id)}" ${value===String(id)?'selected':''}>${esc(text)}</option>`).join('');
+  const groups=ledger.groups.filter(g=>!operator||g.advisor===advisor.id);
+  const unit=general?(rows.length===1?'folio':'folios'):(rows.length===1?'movimiento':'movimientos');
+  const totals=general&&rows.length?rows.reduce((acc,row)=>{
+    acc.paid+=Math.round(Number(row.amount)*100);
+    acc.balance+=Math.round(Number(row.balance)*100);
+    acc.cancelled+=Number(row.state==='Cancelado');
+    return acc;
+  },{paid:0,balance:0,cancelled:0}):null;
   return head('Reportes','Consulta movimientos por grupo, asesor, fecha, cliente o folio.')
     +`<section class="panel report-card"><form id="report-filters"><div class="form-grid">
       <label>Reporte<select name="kind">${options(Object.entries(reportTitles),r.kind)}</select></label>
-      <label>${paymentsReport?'Corte que pagó':'Grupo'}<select name="group"><option value="">Todos</option>${options(ledger.groups.map(g=>[g.id,groupCaption(g)]),r.group)}</select></label>
-      <label>Asesor<select name="advisor"><option value="">Todos</option>${options(ledger.advisors.map(a=>[a.id,advisorCaption(a)]),r.advisor)}</select></label>
+      ${operator?`<label>Asesor de trabajo<input value="${esc(advisorCaption(advisor))}" readonly></label>`:
+        `<label>Asesor<select name="advisor"><option value="">Todos</option>${options(ledger.advisors.map(a=>[a.id,advisorCaption(a)]),r.advisor)}</select></label>`}
+      <label>${paymentsReport?'Corte que pagó':'Grupo'}<select name="group"><option value="">Todos</option>${options(groups.map(g=>[g.id,groupCaption(g)]),r.group)}</select></label>
+      ${general?`<label>Corte<select name="cut">${options([['','Todos'],['pendiente','Pendientes de corte'],['cerrado','Cortes cerrados']],r.cut)}</select></label>`:''}
       ${paymentsReport?'':`<label>Estado<select name="status"><option value="">Todos</option>${options(reportStatus(r.kind).map(s=>[s,s]),r.status)}</select></label>`}
-      <label>${paymentsReport?'Pago desde':'Desde'}<input name="from" type="date" value="${esc(r.from)}"></label>
-      <label>${paymentsReport?'Pago hasta':'Hasta'}<input name="to" type="date" value="${esc(r.to)}"></label>
+      <label>${paymentsReport?'Pago desde':general?'Venta desde':'Desde'}<input name="from" type="date" value="${esc(r.from)}"></label>
+      <label>${paymentsReport?'Pago hasta':general?'Venta hasta':'Hasta'}<input name="to" type="date" value="${esc(r.to)}"></label>
       <label>Cliente o folio<input name="query" maxlength="200" value="${esc(r.query)}"></label></div>
       <div class="dialog-actions"><button class="button secondary" type="submit">Aplicar filtros</button>
       <button class="button primary" type="button" data-report-export ${rows.length?'':'disabled'}>Descargar CSV</button></div></form>
-      <p>${rows.length>100?`Primeros 100 de ${rows.length} movimientos. El CSV contiene todos.`:`${rows.length} movimientos.`}</p>
-      ${reportsTable(rows)}
+      <p>${rows.length} ${unit}${totals?` · ${totals.cancelled} ${totals.cancelled===1?'cancelado':'cancelados'}`:''}</p>
+      ${totals?`<div class="summary-strip">${summaryTotal('Total cobrado',totals.paid/100,true)}${summaryTotal('Saldo pendiente',totals.balance/100)}</div>`:''}
+      ${reportsTable(visible)}
+      ${pageCount>1?`<div class="summary-strip" role="group" aria-label="Páginas del reporte">
+        <button class="button secondary" data-report-page="${currentPage-1}" ${currentPage===1?'disabled':''}>Anterior</button>
+        <span>${offset+1} a ${offset+visible.length} de ${rows.length}</span>
+        <button class="button secondary" data-report-page="${currentPage+1}" ${currentPage===pageCount?'disabled':''}>Siguiente</button></div>`:''}
       ${paymentsReport?`<div class="summary-strip">${summaryTotal('Total pagado mostrado',paidTotal,true)}</div>`:''}</section>`;
 }
 document.addEventListener('change',event=>{
@@ -138,7 +190,7 @@ document.addEventListener('change',event=>{
     const data=Object.fromEntries(new FormData(event.target.form));
     if(!Object.hasOwn(reportTitles,data.kind))return;
     if(location.hash.split('?')[0]==='#comisiones-pagadas'&&data.kind!=='pagadas')history.replaceState(null,'','#reportes');
-    Object.assign(reportState,data,{status:''});render();
+    Object.assign(reportState,data,{status:'',cut:'',page:1});render();
   }
 });
 document.addEventListener('submit',event=>{
@@ -147,9 +199,15 @@ document.addEventListener('submit',event=>{
   const data=Object.fromEntries(new FormData(event.target));
   if(!Object.hasOwn(reportTitles,data.kind))return;
   if(data.from&&data.to&&data.from>data.to){toast('La fecha Desde debe ser anterior o igual a Hasta.');return;}
-  Object.assign(reportState,data);render();
+  Object.assign(reportState,data,{page:1});render();
 });
 document.addEventListener('click',event=>{
+  const pager=event.target.closest('[data-report-page]');
+  if(pager&&!pager.disabled){
+    reportState.page=Math.max(1,Number(pager.dataset.reportPage));
+    render();
+    return;
+  }
   if(!event.target.closest('[data-report-export]'))return;
   const filename=reportState.kind==='pagadas'?'SICAR_comisiones_pagadas.csv':`SICAR_${reportState.kind}.csv`;
   csv(filename,[reportColumns[reportState.kind],...selectReports().map(row=>row.cells)]);

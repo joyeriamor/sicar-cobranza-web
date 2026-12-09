@@ -99,6 +99,7 @@ function setWorkspace(advisorId,groupId=null){
  collectionFrom='';
  collectionTo='';
  if(typeof clearImportPreview==='function')clearImportPreview();
+ if(typeof resetReportWorkspace==='function')resetReportWorkspace();
  document.getElementById('work-dialog').close();
  render();
  document.querySelector('#work-context [data-open-work]')?.focus();
