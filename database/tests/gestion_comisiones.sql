@@ -83,11 +83,15 @@ begin
   end if;
 
   venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
-    jsonb_build_object('group',corte,'name','Consigna de medio peso','folio','C-002','date','2026-11-07','amount',747.50))->>'id')::bigint;
+    jsonb_build_object('group',corte,'name','Consigna de medio peso','folio','C-002','date','2026-11-07','amount',7087))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
-    jsonb_build_object('group',corte,'sale',venta,'tipo','Consigna','method','Efectivo','pago','747.50','creditNoteFolio','NC-C002'));
-  if not exists(select 1 from public.cobranzas where id_venta=venta and pago_cliente=748 and saldo=0) then
-    raise exception 'El cobro completo de Consigna no redondeó el medio peso.';
+    jsonb_build_object('group',corte,'sale',venta,'tipo','Consigna','method','Efectivo','nota',5937,'creditNoteFolio','NC-C002'));
+  if not exists(select 1 from public.cobranzas where id_venta=venta and monto_neto=1150 and pago_cliente=748 and saldo=0
+    and ganancia_vendedora=403 and comision_promotora=173) then
+    raise exception 'La liquidación de Consigna debe redondear 747.50 a 748 después de descontar la nota de crédito.';
+  end if;
+  if not exists(select 1 from public.abonos where id_venta=venta and monto=748) then
+    raise exception 'El abono registrado debe coincidir con la liquidación redondeada.';
   end if;
 
   venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',

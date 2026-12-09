@@ -36,8 +36,9 @@
       tasa=base>=500000?50:base>=100000?35:0;
       ganancia=porcentaje(base,tasa);
       tasaComision=base>=500000?10:base>=100000?15:0;
-      importeSinRedondear=neto-ganancia;
-      total=entero(importeSinRedondear);
+      const tasaCobro=100-tasa;
+      importeSinRedondear=neto*tasaCobro/100;
+      total=porcentaje(neto,tasaCobro);
     }else if(tipo==='Especial'){
       base=Math.min(centavos(input.aplicado??neto/100),neto);
       importeSinRedondear=base;
@@ -58,7 +59,7 @@
     if(conservaTotal&&input.existe&&!input.correccion&&input.saldoGuardado!=null)total=previo+centavos(input.saldoGuardado);
     const antes=positivo(total-previo);
     if(['Consigna','Especial'].includes(tipo)&&importeSinRedondear>previo&&total>importeSinRedondear
-      &&ingresado>=importeSinRedondear-previo)ingresado=antes;
+      &&ingresado>=Math.round(importeSinRedondear)-previo)ingresado=antes;
     if(tipo==='Regalo')pago=0;
     else if(tipo==='Consigna/PXC'){pago=total;abono=0;}
     else if(tipo==='Contado'){pago=antes;}

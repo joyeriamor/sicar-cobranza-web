@@ -20,13 +20,25 @@ test('Consigna usa el total redondeado al cobrar, abonar y liquidar',()=>{
  assert.equal(first.gananciaVendedora,612);
  assert.equal(first.totalAPagar,1136);
  assert.equal(first.saldo,935.75);
- const end=calc('Consigna',1747.50,{acumulado:200.25,existe:true,saldoGuardado:935.75,pago:935.25});
+ const end=calc('Consigna',1747.50,{acumulado:200.25,existe:true,saldoGuardado:935.75,pago:935.63});
  assert.equal(end.abonoActual,935.75);
  assert.equal(end.pagoCliente,1136);
  assert.equal(end.saldo,0);
  const previous=calc('Consigna',747.50,{acumulado:747.50,existe:true,saldoGuardado:0});
  assert.equal(previous.totalAPagar,747.50);
  assert.equal(previous.saldo,0);
+});
+test('Consigna redondea el 65% del neto después de descontar la nota de crédito',()=>{
+ const input={nota:5937};
+ const sugerido=calc('Consigna',7087,input);
+ assert.equal(sugerido.montoNeto,1150);
+ assert.equal(sugerido.gananciaVendedora,403);
+ assert.equal(sugerido.totalAPagar,748);
+ assert.equal(sugerido.pagoCliente,748);
+ assert.equal(sugerido.saldo,0);
+ assert.equal(sugerido.comisionPromotora,173);
+ assert.equal(calc('Consigna',7087,{...input,pago:747.50}).pagoCliente,748);
+ assert.equal(calc('Consigna',7086.99,input).pagoCliente,747);
 });
 test('Cobro existente no vuelve a sugerir el total',()=>{const r=calc('Consigna',2000,{acumulado:500,existe:true});assert.equal(r.abonoActual,0);assert.equal(r.pagoCliente,500);});
 test('Abono superior al saldo se topa; liquidada no recibe otro',()=>{
