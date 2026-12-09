@@ -218,9 +218,9 @@ let importPreview=null;
 let importSession=0;
 function clearImportPreview(){importPreview=null;importSession++;}
 function importView(){
-  if(operatorWorkspace()&&!workGroup())return head('Importar Excel','Selecciona un archivo de SICAR.')+workPrompt;
-  if(!ledger.groups.some(g=>g.open))return head('Importar Excel','Selecciona un archivo de SICAR.')+'<p class="empty">Necesitas un grupo abierto para importar ventas.</p>';
-  return head('Importar Excel','Revisa el archivo antes de guardar las ventas. Se reconoce Excel .xlsx y PDF con texto.')
+  if(operatorWorkspace()&&!workGroup())return head('Importar ventas','Selecciona un archivo de SICAR.')+workPrompt;
+  if(!ledger.groups.some(g=>g.open))return head('Importar ventas','Selecciona un archivo de SICAR.')+'<p class="empty">Necesitas un grupo abierto para importar ventas.</p>';
+  return head('Importar ventas','Revisa el archivo antes de guardar las ventas. Se reconoce Excel .xlsx y PDF con texto.')
     +`<section class="panel report-card"><form id="sales-import"><div class="form-grid">${groupSelect()}
     <label>Archivo de ventas<input type="file" id="sales-file" accept=".xlsx,.pdf" required></label></div>
     <p id="import-status" role="status"></p><div id="import-preview"></div><div class="dialog-actions">

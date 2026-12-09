@@ -7,14 +7,11 @@ const reportColumns={
   cierres:['Fecha','Grupo','Asesor','Importe del corte','Gastos','Efectivo','Depósitos','Diferencia','Estado']
 };
 const reportTitles={cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
-const newReportFilters=kind=>({kind,group:'',advisor:'',from:'',to:'',query:'',status:''});
-const reportFilters={};
-function clearReportFilters(){Object.assign(reportFilters,{cobros:newReportFilters('cobros'),cierres:newReportFilters('cierres'),reportes:newReportFilters('cobros')});}
-clearReportFilters();
-const currentReport=()=>reportFilters[page]||reportFilters.reportes;
+const reportState={kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''};
+function clearReportFilters(){Object.assign(reportState,{kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''});}
 const reportDate=value=>value?new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}):'';
 const reportMoment=value=>value?new Date(value).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}):'';
-const reportStatus=kind=>({cobros:['Pendiente','Con abonos','Liquidado','Cancelado'],comisiones:['Pendiente','Seleccionada','Pagada'],
+const reportStatus=kind=>({cobros:['Pendiente','Con abonos','Liquidado'],comisiones:['Pendiente','Seleccionada','Pagada'],
   cierres:['Cuadrado','Faltante','Sobrante']})[kind]||[];
 
 function reportRows(kind){
@@ -29,9 +26,8 @@ function reportRows(kind){
   };
   const reference=entry=>[entry.folio||saleIndex.get(entry.sale)?.folio||'',entry.name||saleIndex.get(entry.sale)?.name||''];
   if(kind==='cobros')return ledger.operations.map(o=>{
-    const cancelled=!!saleIndex.get(o.sale)?.cancelledOn;
-    const state=cancelled?'Cancelado':o.saldo===0?'Liquidado':o.pagoCliente>0?'Con abonos':'Pendiente';
-    return row(o,[...reference(o),o.tipo,o.monto,o.nota,o.montoNeto,o.montoBase,o.gananciaVendedora,o.ajuste,o.pagoCliente,cancelled?0:o.saldo,state],state);
+    const state=o.saldo===0?'Liquidado':o.pagoCliente>0?'Con abonos':'Pendiente';
+    return row(o,[...reference(o),o.tipo,o.monto,o.nota,o.montoNeto,o.montoBase,o.gananciaVendedora,o.ajuste,o.pagoCliente,o.saldo,state],state);
   });
   if(kind==='abonos')return ledger.payments.map(p=>row(p,[...reference(p),p.correction?'Corrección':'Abono',p.method,p.amount,p.notes]));
   if(kind==='comisiones')return ledger.commissions.map(c=>{
@@ -51,26 +47,24 @@ function reportRows(kind){
 }
 
 function selectReports(){
-  const r=currentReport();
+  const r=reportState;
   return reportRows(r.kind).filter(row=>(!r.group||String(row.group)===r.group)
     &&(!r.advisor||row.advisor===r.advisor)&&(!r.from||row.date>=r.from)&&(!r.to||row.date<=r.to)
     &&(!r.status||row.state===r.status)&&(!r.query||normalize(row.cells.join(' ')).includes(normalize(r.query))))
     .sort((a,b)=>b.date.localeCompare(a.date));
 }
 function reportsTable(rows){
-  const cols=reportColumns[currentReport().kind];
-  const showCut=page==='cierres';
-  return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}${showCut?'<th>Consulta</th>':''}</tr></thead>
-    <tbody>${rows.slice(0,100).map(row=>`<tr>${row.cells.map(c=>`<td>${c==='Cancelado'?'<span class="pill cancelled">Cancelado</span>':typeof c==='number'?mxn(c):esc(c??'')}</td>`).join('')}${showCut?`<td><button type="button" class="table-action" data-cut="${row.group}">Ver cierre</button></td>`:''}</tr>`).join('')}</tbody></table></div>
+  const cols=reportColumns[reportState.kind];
+  return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.slice(0,100).map(row=>`<tr>${row.cells.map(c=>`<td>${typeof c==='number'?mxn(c):esc(c??'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${rows.length?'':'<p class="empty">No hay movimientos con estos filtros.</p>'}`;
 }
 function detailedReportsView(){
-  const r=currentReport(),rows=selectReports();
+  const r=reportState,rows=selectReports();
   const options=(list,value)=>list.map(([id,text])=>`<option value="${esc(id)}" ${value===String(id)?'selected':''}>${esc(text)}</option>`).join('');
-  const title=page==='cobros'?'Consulta de cobros':page==='cierres'?'Consulta de cierres':'Reportes';
-  return head(title,'',page==='cierres'?'<a class="button secondary" href="#arqueos">Arqueos</a>':'')
+  return head('Reportes','Consulta movimientos por grupo, asesor, fecha, cliente o folio.')
     +`<section class="panel report-card"><form id="report-filters"><div class="form-grid">
-      ${page==='reportes'?`<label>Reporte<select name="kind">${options(Object.entries(reportTitles),r.kind)}</select></label>`:''}
+      <label>Reporte<select name="kind">${options(Object.entries(reportTitles),r.kind)}</select></label>
       <label>Grupo<select name="group"><option value="">Todos</option>${options(ledger.groups.map(g=>[g.id,groupCaption(g)]),r.group)}</select></label>
       <label>Asesor<select name="advisor"><option value="">Todos</option>${options(ledger.advisors.map(a=>[a.id,a.name]),r.advisor)}</select></label>
       <label>Estado<select name="status"><option value="">Todos</option>${options(reportStatus(r.kind).map(s=>[s,s]),r.status)}</select></label>
@@ -100,20 +94,18 @@ document.addEventListener('change',event=>{
   if(event.target.form?.id==='report-filters'&&event.target.name==='kind'){
     const data=Object.fromEntries(new FormData(event.target.form));
     if(!Object.hasOwn(reportTitles,data.kind))return;
-    Object.assign(currentReport(),data,{status:''});render();
+    Object.assign(reportState,data,{status:''});render();
   }
 });
 document.addEventListener('submit',event=>{
   if(event.target.id!=='report-filters')return;
   event.preventDefault();
   const data=Object.fromEntries(new FormData(event.target));
-  if(page==='reportes'&&!Object.hasOwn(reportTitles,data.kind))return;
+  if(!Object.hasOwn(reportTitles,data.kind))return;
   if(data.from&&data.to&&data.from>data.to){toast('La fecha Desde debe ser anterior o igual a Hasta.');return;}
-  if(page!=='reportes')delete data.kind;
-  Object.assign(currentReport(),data);render();
+  Object.assign(reportState,data);render();
 });
 document.addEventListener('click',event=>{
   if(!event.target.closest('[data-report-export]'))return;
-  const {kind}=currentReport();
-  csv('SICAR_'+kind+'.csv',[reportColumns[kind],...selectReports().map(row=>row.cells)]);
+  csv('SICAR_'+reportState.kind+'.csv',[reportColumns[reportState.kind],...selectReports().map(row=>row.cells)]);
 });

@@ -82,7 +82,7 @@ test('Una cuenta cambia únicamente su contraseña tras comprobar la actual',asy
 test('La sesión operativa se identifica en el menú',async()=>{
  const a=authHarness();
  await a.submit();
- assert.equal(a.node('session-role').textContent,'Administrador');
+ assert.equal(a.node('session-sidebar').textContent,'Operación de SICAR Cobranza');
 });
 
 test('Activación rechaza una contraseña de siete caracteres antes de enviarla',async()=>{

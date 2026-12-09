@@ -62,7 +62,7 @@
     payments = ledger.payments;
     syncCatalogs();
     if(resetFilters||!workGroup()){
-      activeGroupId=role==='admin'&&!workSelectionComplete?ledger.groups.find(g=>g.open)?.id??null:null;
+      activeGroupId=role==='usuario'?null:ledger.groups.find(g=>g.open)?.id??null;
     }
     if(workAdvisorId&&!ledger.advisors.some(a=>a.id===workAdvisorId)){
       workAdvisorId=null;
@@ -71,9 +71,6 @@
       query = '';
       routeFilter = '';
       statusFilter = '';
-      saleFrom = '';
-      saleTo = '';
-      paymentSaleId = null;
       cutGroup = activeGroupId??ledger.groups[0]?.id;
     }
     render();
