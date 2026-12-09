@@ -43,9 +43,22 @@ test('Lee el reporte con celdas combinadas vacías, folios con ceros y fórmulas
     {date:'2026-12-07',folio:'0104',name:'Ana Rivera',amount:250}
   ]);
   assert.deepEqual(result.issues,[
-    {row:'Fila 5',message:'Falta el valor de Total.'},
-    {row:'Fila 8',message:'Importe inválido.'}
+    {row:'Fila 5',message:'Falta el valor de Total.'}
   ]);
+  assert.deepEqual(result.omittedTotals,{negative:0,zero:1});
+});
+test('Omite totales negativos o en cero del reporte SICAR y avisa de importes ilegibles',()=>{
+  const result=parseExcelRows([
+    ['Documento','Fecha','Folio','Cliente','Total'],
+    ['Ticket','07/11/2026','101','Ana Rivera','-$ 10,400.00'],
+    ['Ticket','07/11/2026','102','Ana Rivera',-30],
+    ['Ticket','07/11/2026','103','Ana Rivera','$ 0.00'],
+    ['Ticket','07/11/2026','104','Ana Rivera','- sin total'],
+    ['Ticket','07/11/2026','105','Ana Rivera','$ 7,172.00']
+  ]);
+  assert.deepEqual(result.omittedTotals,{negative:2,zero:1});
+  assert.deepEqual(result.issues,[{row:'Fila 5',message:'Importe inválido.'}]);
+  assert.deepEqual(result.rows,[{date:'2026-11-07',folio:'105',name:'Ana Rivera',amount:7172}]);
 });
 test('Convierte fecha numérica y diferencia los calendarios de Excel',()=>{
   assert.equal(dateValue(2),'1900-01-01');

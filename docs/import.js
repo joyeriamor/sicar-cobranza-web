@@ -21,6 +21,12 @@
     return iso;
   }
 
+  function amountValue(amount) {
+    const cleaned = String(amount ?? '').replace(/[$,\s]/g,'');
+    if (!/^-?\d{1,9}(\.\d{1,2})?$/.test(cleaned)) throw new Error('Importe inválido.');
+    return Number(cleaned);
+  }
+
   function record(date,folio,name,amount,date1904) {
     folio = String(folio ?? '').trim();
     name = String(name ?? '').trim();
@@ -29,9 +35,7 @@
     if (name !== 'Público en General' && skipWords.some(word => name.includes(word))) {
       throw new Error('Renglón de encabezado o resumen.');
     }
-    const cleaned = String(amount ?? '').replace(/[$,\s]/g,'');
-    if (!/^\d{1,9}(\.\d{1,2})?$/.test(cleaned) || Number(cleaned) <= 0) throw new Error('Importe inválido.');
-    return {date:dateValue(date,date1904),folio,name,amount:Number(cleaned)};
+    return {date:dateValue(date,date1904),folio,name,amount};
   }
 
   function collect(sources, convert) {
@@ -63,13 +67,21 @@
       return columns.every(column => column>=0) && new Set(columns).size===headers.length;
     });
     if (header < 0) throw new Error('En la primera hoja deben aparecer Documento, Fecha, Folio, Cliente y Total.');
-    return collect(rows.slice(header+1).map((cells,index)=>({cells,label:'Fila '+(header+index+2)})),({cells})=>{
+    const omittedTotals = {negative:0,zero:0};
+    const result = collect(rows.slice(header+1).map((cells,index)=>({cells,label:'Fila '+(header+index+2)})),({cells})=>{
       if (String(readCell(cells[columns[0]])??'').trim() !== 'Ticket') return null;
       const values = columns.slice(1).map((column,index)=>readCell(cells[column],headers[index+1]));
       const missing = values.findIndex(value=>value==null||value==='');
       if (missing!==-1) throw new Error(`Falta el valor de ${headers[missing+1]}.`);
-      return record(...values,date1904);
+      const [date,folio,name,total] = values;
+      const amount = amountValue(total);
+      if (amount<=0) {
+        omittedTotals[amount<0?'negative':'zero']++;
+        return null;
+      }
+      return record(date,folio,name,amount,date1904);
     });
+    return {...result,omittedTotals};
   }
 
   function excelCellValue(cell, column) {
@@ -96,7 +108,9 @@
       const total = /(?:\$\s*)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})\s*$/.exec(rest);
       if (!total) throw new Error('No se distingue el total del Ticket.');
       const name = rest.slice(0,total.index).replace(/[^\p{L}\p{M}.'’\s-]/gu,'').replace(/\s+/g,' ').trim();
-      return record(dateAndFolio[1],dateAndFolio[2],name,total[1]);
+      const amount = amountValue(total[1]);
+      if (amount<=0) throw new Error('Importe inválido.');
+      return record(dateAndFolio[1],dateAndFolio[2],name,amount);
     });
   }
 
@@ -194,8 +208,10 @@ function showImportPreview(result){
   const duplicates = new Set(sales.map(s=>s.date+'|'+s.folio));
   const rows = result.rows.filter(row=>!duplicates.has(row.date+'|'+row.folio));
   const existing = result.rows.length-rows.length;
+  const {negative=0,zero=0} = result.omittedTotals??{};
   importPreview=rows;
   document.getElementById('import-preview').innerHTML=`<p>${rows.length} listas para guardar · ${existing} duplicadas conocidas · ${result.issues.length} por revisar</p>
+    ${negative||zero?`<p class="muted">Tickets omitidos por su total (${[negative&&`${negative} con total negativo`,zero&&`${zero} con total en cero`].filter(Boolean).join(' y ')}). Solo se guardan ventas con un total mayor a cero.</p>`:''}
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Cliente</th><th>Total</th></tr></thead>
     <tbody>${rows.slice(0,30).map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.folio)}</td><td>${esc(r.name)}</td><td>${mxn(r.amount)}</td></tr>`).join('')}</tbody></table></div>`:''}
     ${rows.length>30?'<p>Se muestran las primeras 30 ventas.</p>':''}
