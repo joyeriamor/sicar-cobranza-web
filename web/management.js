@@ -139,14 +139,14 @@ function selectWorkGroup(id){
 }
 
 function groupsView(){
- const canCreateAdvisor=!window.AmorRemote?.live||window.AmorRemote.admin;
+ const canManage=!operatorWorkspace();
  const active=ledger.groups.find(g=>g.id===activeGroupId&&g.open);
  const hasOpenGroup=ledger.groups.some(g=>g.open);
  const advisors=ledger.advisors.map(a=>`<option value="${esc(a.id)}">${esc(advisorCaption(a))}</option>`).join('');
  const routeInput='inputmode="numeric" pattern="[0-9]{1,12}" maxlength="12"';
- const advisorForm=canCreateAdvisor?formBox('advisor.create','Nuevo asesor',
+ const advisorForm=canManage?formBox('advisor.create','Nuevo asesor',
   field('name','Nombre','text','','maxlength="100"')+field('routeNumber','Número de ruta','text','',routeInput)):'';
- const advisorRoutes=canCreateAdvisor&&ledger.advisors.length?`<section class="panel">
+ const advisorRoutes=canManage&&ledger.advisors.length?`<section class="panel">
   <div class="panel-head"><h2>Asesores y rutas</h2></div><div class="table-scroll"><table>
   <thead><tr><th>Asesor</th><th>Número de ruta</th></tr></thead><tbody>
   ${ledger.advisors.map(a=>`<tr><td>${esc(a.name)}</td><td><form data-command="advisor.route" class="inline-form">
@@ -168,14 +168,14 @@ function groupsView(){
   <td>${esc(advisorCaption(ledger.advisors.find(a=>a.id===g.advisor)))}</td>
   <td><span class="pill ${g.open?'green':'gray'}">${g.open?'Abierto':'Cerrado'}</span></td>
   <td>${esc(groupDate(g.date))}</td><td>${esc(groupDate(g.closedAt))}</td>
-  <td>${g.open?`<form data-command="group.rename" class="inline-form">
+  ${canManage?`<td>${g.open?`<form data-command="group.rename" class="inline-form">
     <input type="hidden" name="group" value="${g.id}"><input name="name" aria-label="Nuevo nombre de ${esc(g.name)}" required maxlength="100">
-    <button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td>
+    <button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td>`:''}
   <td><button class="table-action" data-cut="${g.id}">Ver corte ↗</button></td></tr>`).join('');
  return head('Grupos y asesores','Usa un grupo abierto o crea un corte nuevo. Los cortes cerrados conservan su historial.')
   +selector+(advisorForm||groupForm?`<div class="report-grid">${advisorForm}${groupForm}</div>`:'')+advisorRoutes
   +`<section class="panel"><div class="panel-head"><h2>Cortes registrados</h2><span>${ledger.groups.length} grupos</span></div>
-    <div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>ASESOR</th><th>ESTADO</th><th>APERTURA</th><th>FECHA DE CIERRE</th><th>RENOMBRAR</th><th>CONSULTAR</th></tr></thead>
+    <div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>ASESOR</th><th>ESTADO</th><th>APERTURA</th><th>FECHA DE CIERRE</th>${canManage?'<th>RENOMBRAR</th>':''}<th>CONSULTAR</th></tr></thead>
     <tbody>${entries}</tbody></table></div></section>`;
 }
 const differenceTypes=['PXC','Garantía','Contado','Cartón','REGALO X VTA ESP','REGALO AUTORIZADO','CANCELACION N. CREDITO','DEVOLUCION N. CREDITO','Bono Invitada','Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar','Bono de Casa','Bono en Efectivo'];
@@ -250,7 +250,8 @@ document.addEventListener('submit',async event=>{
  if(save?.disabled)return;
  try{
   const data=Object.fromEntries(new FormData(form));
-  if(data.group&&form.dataset.command!=='group.rename'&&!canWriteInGroup(data.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
+  if(form.dataset.command==='group.rename'&&operatorWorkspace())throw new Error('Esta acción requiere acceso de administrador.');
+  if(data.group&&!canWriteInGroup(data.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
   if(form.dataset.command==='bonus.register'&&!confirm('¿Registrar el bono completo para este grupo?'))return;
   if(form.dataset.command==='group.close'){
    data.expenses=[...form.querySelectorAll('[data-expense-row]')].map(row=>({concept:row.querySelector('[name="expenseConcept"]').value,monto:row.querySelector('[name="expenseAmount"]').value}));

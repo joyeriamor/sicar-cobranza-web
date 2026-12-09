@@ -240,6 +240,18 @@ test('El alta de grupo solo presenta nombre y asesor',()=>{
  assert.equal(a.run('ledger.groups.at(-1).special'),false);
 });
 
+test('Solo el administrador ve el formulario para renombrar un grupo abierto',()=>{
+ const a=start();
+ a.run("window.AmorRemote={live:true,admin:false};page='grupos';render()");
+ const operatorView=a.node('main').innerHTML;
+ assert.doesNotMatch(operatorView,/RENOMBRAR|data-command="group.rename"/);
+ assert.match(operatorView,/data-cut="1"/);
+ a.run("window.AmorRemote.admin=true;ledger.groups[0].open=false;render()");
+ const adminView=a.node('main').innerHTML;
+ assert.match(adminView,/RENOMBRAR|data-command="group.rename"/);
+ assert.match(adminView,/Bloqueado/);
+ assert.doesNotMatch(adminView,/aria-label="Nuevo nombre de Minatitlán Centro"/);
+});
 test('El inicio del operador pide asesor y solo ofrece sus grupos abiertos',()=>{
  const a=start();
  a.run(`window.AmorRemote={live:true,admin:false};

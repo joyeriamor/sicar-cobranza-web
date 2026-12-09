@@ -71,6 +71,18 @@ begin
   if resultado is distinct from public.sicar_ejecutar(operacion,'group.create',datos) then
     raise exception 'Un reintento creó otro grupo.';
   end if;
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'group.rename',jsonb_build_object('group',diciembre,'name','Cambio del operador'));
+    raise exception 'El operador pudo renombrar su grupo.';
+  exception when insufficient_privilege then null; end;
+
+  perform set_config('request.jwt.claim.sub',admin,true);
+  perform public.sicar_ejecutar(gen_random_uuid(),'group.rename',jsonb_build_object('group',diciembre,'name','Cambio del administrador'));
+  if (select nombre from public.grupos where id=diciembre) is distinct from 'Cambio del administrador' then
+    raise exception 'El administrador no pudo renombrar el grupo abierto.';
+  end if;
+  perform public.sicar_ejecutar(gen_random_uuid(),'group.rename',jsonb_build_object('group',diciembre,'name','Hugo Nanchital'));
+  perform set_config('request.jwt.claim.sub',operador,true);
   importacion := jsonb_build_object(
     'group',diciembre,'rows',jsonb_build_array(
       jsonb_build_object('folio','0031646','date','2026-12-08','name','Cliente de importación','amount',300)));
