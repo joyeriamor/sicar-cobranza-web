@@ -189,7 +189,6 @@ function cutView(){
  else if(canWriteInGroup(g.id))html+=formBox('group.close','Cerrar corte',`<input type="hidden" name="group" value="${g.id}">`+field('cash','Efectivo entregado','number',0,'min="0" step="0.01"')+field('deposit','Depósitos entregados','number',0,'min="0" step="0.01"')+'<div class="expense-list"><h3>Gastos</h3><div id="expense-rows"></div><button type="button" class="button secondary" data-add-expense>＋ Agregar gasto</button></div>','Guardar arqueo y cerrar corte');
  return html;
 }
-function fullCommissionsView(){return head('Comisiones','Selecciona y registra el pago; las comisiones pagadas se descuentan del corte.')+`<section class="panel"><div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>CLIENTE</th><th>ORIGEN</th><th>COMISIÓN</th><th>ESTADO / ACCIÓN</th></tr></thead><tbody>${ledger.commissions.map(c=>{const sale=sales.find(s=>s.id===c.sale);return `<tr><td>${esc(ledger.groups.find(g=>g.id===c.group)?.name||'')}</td><td>${esc(c.name||sale?.name||'')}</td><td>${esc(c.tipo)} · ${esc(c.folio||sale?.folio||'')}</td><td>${mxn(c.amount)}</td><td>${c.paid?'Pagada · '+esc(new Date(c.paidAt).toLocaleDateString('es-MX')):canWriteInGroup(c.group)?`<button class="table-action" data-commission-select="${esc(c.id)}">${c.selected?'Seleccionada ✓':'Seleccionar'}</button> <button class="table-action" data-commission-pay="${esc(c.id)}">Registrar pago</button>`:'Pendiente'}</td></tr>`;}).join('')}</tbody></table></div>${ledger.commissions.length?'':'<p class="empty">No hay comisiones generadas.</p>'}</section>`;}
 document.addEventListener('submit',async event=>{
  const form=event.target;
  if(form.id==='work-form'){
@@ -281,8 +280,6 @@ document.addEventListener('click',async event=>{
   if(target.dataset.cut){cutGroup=Number(target.dataset.cut);if(location.hash==='#arqueos'){page='arqueos';render();}else location.hash='arqueos';}
   if(target.hasAttribute('data-add-expense'))document.getElementById('expense-rows').insertAdjacentHTML('beforeend',`<div data-expense-row class="expense-row"><input name="expenseConcept" placeholder="Concepto" aria-label="Concepto del gasto" required><input name="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0.00" aria-label="Importe del gasto" required><button type="button" class="button secondary" data-remove-expense>Quitar</button></div>`);
   if(target.hasAttribute('data-remove-expense'))target.closest('[data-expense-row]').remove();
-  if(target.dataset.commissionSelect)await runManagementCommand('commission.select',{id:target.dataset.commissionSelect});
-  if(target.dataset.commissionPay&&confirm('¿Registrar el pago de esta comisión?'))await runManagementCommand('commission.pay',{id:target.dataset.commissionPay});
   if(target.dataset.overduePay&&confirm('¿Marcar la comisión atrasada como pagada?'))await runManagementCommand('overdue.pay',{id:target.dataset.overduePay});
   if(target.dataset.exportCut){const id=Number(target.dataset.exportCut);if(window.AmorRemote?.live){exportDetailedCut(id);return;}const r=ledger.closings.find(c=>c.group===id)?.report||AmorWorkflow.summary(ledger,id);csv('AMOR_corte_'+id+'.csv',[['Concepto','Importe'],...Object.entries(r)]);}
  }catch(e){toast(e.message);}

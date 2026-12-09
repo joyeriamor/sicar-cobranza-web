@@ -9,7 +9,7 @@ function start(storage=new Map()){
  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){},remove(){}},addEventListener(){},querySelector:s=>node(s==='form'?'work-form':s),reset(){},focus(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
  const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelector:node,querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
  const context=vm.createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},location:{hash:''},window:{addEventListener(){},scrollTo(){}},setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout(){},console,Intl,Date,crypto:{randomUUID:()=>String(Math.random())},confirm:()=>true});
- for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
+ for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','reports.js','commissions.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  return {run:s=>vm.runInContext(s,context),node,storage,handlers};
 }
 function capture(a,sale,type,payment,applied='1200'){
@@ -72,6 +72,27 @@ test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el
 });
 test('Application renders all sections without runtime errors',()=>{
  const a=start();for(const section of ['resumen','rutas','grupos','importar','movimientos','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
+});
+test('Comisiones arranca en el corte activo y filtra atrasadas por folio, grupo y fecha de generación',()=>{
+ const a=start();
+ a.run(`activeGroupId=1;page='comisiones';
+  ledger.commissions=[
+   {id:'1',group:1,folio:'ACT-100',name:'Ana Castro',amount:300,tipo:'Consigna',paid:false,date:'2026-11-10T20:00:00Z'},
+   {id:'2',group:2,folio:'ANT-200',name:'Laura Pérez',amount:200,tipo:'Consigna',paid:false,date:'2026-11-10T20:00:00Z'},
+   {id:'3',group:3,folio:'ANT-300',name:'Laura Torres',amount:100,tipo:'Consigna',paid:false,date:'2026-11-11T06:00:00Z'},
+   {id:'4',group:2,folio:'PAG-400',name:'Ana López',amount:150,tipo:'Contado',paid:true,date:'2026-11-10T20:00:00Z',paidAt:'2026-12-07T20:00:00Z'}
+  ];render();`);
+ const html=a.node('main').innerHTML;
+ assert.match(html,/name="allDates" checked/);
+ assert.match(html,/Grupo actual[\s\S]*name="group" disabled/);
+ assert.match(html,/ACT-100/);
+ assert.doesNotMatch(html,/ANT-200|PAG-400/);
+ a.run("Object.assign(commissionFilters.pending,{arrears:true,group:'2',query:'ant-200',from:'2026-11-10',to:'2026-11-10',allDates:false});render()");
+ assert.match(a.node('main').innerHTML,/ANT-200/);
+ assert.doesNotMatch(a.node('main').innerHTML,/ACT-100|ANT-300|PAG-400/);
+ a.run("commissionHistory=true;commissionFilters.history={query:'Ana',group:'2',from:'2026-11-10',to:'2026-11-10'};render()");
+ assert.match(a.node('main').innerHTML,/PAG-400/);
+ assert.doesNotMatch(a.node('main').innerHTML,/ANT-200/);
 });
 test('Los enlaces anteriores de ventas llevan a Cobranza y se puede importar el reporte',()=>{
  const a=start();

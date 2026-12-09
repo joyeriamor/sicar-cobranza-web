@@ -39,7 +39,8 @@
       payments:rows.payments.map(p => ({id:p.id,sale:p.id_venta,group:p.id_grupo,amount:p.monto,
         date:p.fecha,method:p.forma_pago,notes:p.observaciones,correction:p.es_correccion})),
       commissions:rows.commissions.map(c => ({id:String(c.id),group:c.id_grupo,sale:collectionById.get(c.id_cobranza)?.id_venta,
-        name:c.cliente_nombre,folio:differenceById.get(c.id_diferencia)?.folio,amount:c.monto,tipo:c.concepto,
+        name:c.cliente_nombre,folio:differenceById.get(c.id_diferencia)?.folio,difference:c.id_diferencia,
+        amount:c.monto,tipo:c.concepto,percent:c.porcentaje,paidGroup:c.id_grupo_pago,
         paid:c.pagada,selected:c.preseleccionada,paidAt:c.fecha_pago,date:c.fecha_generacion})),
       differences:rows.differences.map(d => ({id:String(d.id),group:d.id_grupo,date:d.fecha,folio:d.folio,
         name:d.cliente_nombre,tipo:d.tipo,amount:d.monto_otorgado,paid:d.pago,difference:d.diferencia,notes:d.observaciones,bonus:d.clave_bono})),
@@ -110,6 +111,7 @@
     if(typeof clearImportPreview==="function")clearImportPreview();
     if(typeof clearAdminUsers==="function")clearAdminUsers();
     if(typeof clearReportFilters==='function')clearReportFilters();
+    resetCommissionView();
     const dialog=document.getElementById('operation-dialog');
     if(dialog?.open)dialog.close();
     dialog?.remove();

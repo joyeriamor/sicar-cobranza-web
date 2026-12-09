@@ -22,7 +22,7 @@
    else if(tipo==='Bono en Efectivo')differenceCents-=paid;
    else if(tipo==='PXC'||tipo==='Garantía'||tipo.startsWith('Bono'))differenceCents+=paid-amount;
   }
-  const commissions=sum(s.commissions.filter(c=>c.group===group&&c.paid),c=>c.amount);
+  const commissions=sum(s.commissions.filter(c=>c.group===group&&c.paid&&(!c.paidGroup||c.paidGroup===group)),c=>c.amount);
   const overdue=sum(s.overdue.filter(c=>c.group===group),c=>c.amount); // Desktop includes unpaid as well.
   const recoveries=sum(s.recoveries.filter(c=>c.group===group),c=>c.amount);
   const enrollments=sum(s.enrollments.filter(c=>c.group===group),c=>c.amount);
