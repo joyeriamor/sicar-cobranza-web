@@ -15,6 +15,7 @@ declare
   origen bigint;
   corte bigint;
   venta bigint;
+  diferencia bigint;
   anterior public.comisiones_pago%rowtype;
   actual public.comisiones_pago%rowtype;
   resultado jsonb;
@@ -66,6 +67,43 @@ begin
 
   perform public.sicar_ejecutar(gen_random_uuid(),'commission.batch_pay',
     jsonb_build_object('group',corte,'arrears',false,'rows',jsonb_build_array(jsonb_build_object('id',actual.id,'amount',actual.monto))));
+
+  venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
+    jsonb_build_object('group',corte,'name','Consigna redondeada','folio','C-001','date','2026-11-07','amount',747.49))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
+    jsonb_build_object('group',corte,'sale',venta,'tipo','Consigna','method','Efectivo','pago','200.25'));
+  if not exists(select 1 from public.cobranzas where id_venta=venta and pago_cliente=200.25 and saldo=546.75) then
+    raise exception 'El abono de Consigna no usa el total redondeado para su saldo.';
+  end if;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
+    jsonb_build_object('group',corte,'sale',venta,'version',(select version from public.cobranzas where id_venta=venta),
+      'tipo','Consigna','method','Efectivo','pago','546.75','creditNoteFolio','NC-C001'));
+  if not exists(select 1 from public.cobranzas where id_venta=venta and pago_cliente=747 and saldo=0 and folio_nota_credito='NC-C001') then
+    raise exception 'Quedaron centavos pendientes en la liquidación de Consigna.';
+  end if;
+
+  venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
+    jsonb_build_object('group',corte,'name','Consigna de medio peso','folio','C-002','date','2026-11-07','amount',747.50))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
+    jsonb_build_object('group',corte,'sale',venta,'tipo','Consigna','method','Efectivo','pago','747.50','creditNoteFolio','NC-C002'));
+  if not exists(select 1 from public.cobranzas where id_venta=venta and pago_cliente=748 and saldo=0) then
+    raise exception 'El cobro completo de Consigna no redondeó el medio peso.';
+  end if;
+
+  venta := (public.sicar_ejecutar(gen_random_uuid(),'sale.create',
+    jsonb_build_object('group',corte,'name','Consigna con comisión','folio','C-003','date','2026-11-07','amount',7475))->>'id')::bigint;
+  perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',
+    jsonb_build_object('group',corte,'sale',venta,'tipo','Consigna','method','Efectivo','creditNoteFolio','NC-C003'));
+  if not exists(select 1 from public.comisiones_pago p join public.cobranzas c on c.id=p.id_cobranza
+    where c.id_venta=venta and c.comision_promotora=748 and p.monto=748 and not p.pagada) then
+    raise exception 'La comisión de 747.50 no se generó como 748 pendiente de pago.';
+  end if;
+  diferencia := (public.sicar_ejecutar(gen_random_uuid(),'difference.create',
+    jsonb_build_object('group',corte,'name','Contado con comisión','folio','D-001','tipo','Contado','amount',7000,'paid',7475))->>'id')::bigint;
+  if not exists(select 1 from public.comisiones_pago where id_diferencia=diferencia and monto=748 and not pagada) then
+    raise exception 'La comisión de Diferencias conservó centavos al generarse.';
+  end if;
+
   perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',corte,'cash',500,'deposit',0));
   if not exists (select 1 from public.arqueos where id_grupo=corte and (resumen->>'commissions')::numeric=100 and (resumen->>'overdue')::numeric=400)
     or not exists (select 1 from public.arqueos where id_grupo=origen and (resumen->>'commissions')::numeric=0) then

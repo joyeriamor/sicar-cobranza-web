@@ -92,7 +92,7 @@
     if(amount===0&&paid===0)throw new Error('Captura un monto o pago mayor a cero.');
     const d={...record,tipo,amount,paid,difference:(R.centavos(paid)-R.centavos(amount))/100,name:required(data.name,'Cliente'),folio:required(data.folio,'Folio'),notes:String(data.notes||'').trim()};s.differences.push(d);
     if(tipo==='Contado'){
-     const commission=Math.floor((R.centavos(paid)*10+5000)/10000);
+     const commission=R.porcentajeEnPesos(paid,10);
      if(commission>0)s.commissions.push({...record,id:'difference-'+id,difference:id,name:d.name,folio:d.folio,amount:commission,tipo:'Contado',selected:true,paid:false});
     }break;
    }

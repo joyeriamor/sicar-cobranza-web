@@ -15,6 +15,7 @@
   // Decimal Math.Round(..., 0, AwayFromZero), calculated with integer cents.
   const entero=c=>Math.floor((c+50)/100)*100;
   const porcentaje=(c,p)=>Math.floor((c*p+5000)/10000)*100;
+  const porcentajeEnPesos=(valor,tasa)=>porcentaje(centavos(valor),tasa)/100;
   const positivo=n=>Math.max(0,n);
   function calcular(input){
     const tipo=input.tipo||'Consigna';
@@ -22,36 +23,42 @@
     const monto=centavos(input.monto), previo=input.correccion?0:centavos(input.acumulado||0);
     let nota=Math.min(centavos(input.nota||0),monto);
     if(['Garantía','PXC','Bono'].includes(tipo))nota=0;
-    let neto=(input.existe&&input.netoAjustado!==undefined&&['Consigna','Promotora 50%'].includes(tipo))?centavos(input.netoAjustado):monto-nota,base=neto,ganancia=0,comision=0,tasa=0,ajuste=0,pase=centavos(input.pase||0),total=neto,abono=0,pago=0;
+    let neto=(input.existe&&input.netoAjustado!==undefined&&['Consigna','Promotora 50%'].includes(tipo))?centavos(input.netoAjustado):monto-nota,base=neto,ganancia=0,tasa=0,tasaComision=0,ajuste=0,pase=centavos(input.pase||0),total=neto,abono=0,pago=0;
     const manual=input.pago!==undefined&&input.pago!=='';
-    const ingresado=manual?centavos(input.pago):0;
+    let ingresado=manual?centavos(input.pago):0;
+    let importeSinRedondear;
     let auto=false;
-    if(['Consigna','Promotora 50%'].includes(tipo)&&manual&&neto<100000&&ingresado>neto&&ingresado>=100000&&ingresado%100000===0){
+    if(!input.existe&&['Consigna','Promotora 50%'].includes(tipo)&&manual&&neto<100000&&ingresado>neto&&ingresado>=100000&&ingresado%100000===0){
       neto=ingresado;base=neto;nota=positivo(monto-neto);auto=true;
     }
     if(tipo==='Consigna'||tipo==='Consigna/PXC'){
       if(tipo==='Consigna/PXC'&&pase>0){pase=Math.max(pase,500000-neto);neto+=pase;base=neto;}
       tasa=base>=500000?50:base>=100000?35:0;
       ganancia=porcentaje(base,tasa);
-      comision=porcentaje(base,base>=500000?10:base>=100000?15:0);
-      total=entero(neto-ganancia);
+      tasaComision=base>=500000?10:base>=100000?15:0;
+      importeSinRedondear=neto-ganancia;
+      total=entero(importeSinRedondear);
     }else if(tipo==='Especial'){
       base=Math.min(centavos(input.aplicado??neto/100),neto);
-      total=base>0&&input.existe&&!input.correccion&&input.totalEspecialGuardado!=null
-        ?centavos(input.totalEspecialGuardado):entero(base);
-      comision=porcentaje(base,10);
+      importeSinRedondear=base;
+      total=entero(base);
+      tasaComision=10;
     }else if(tipo==='Especial/Consigna'){
-      base=centavos(input.consigna||0)+centavos(input.especial||0);total=base;
-      ajuste=positivo(neto-base);comision=porcentaje(base,10);
+      base=centavos(input.consigna||0)+centavos(input.especial||0);total=entero(base);
+      ajuste=positivo(neto-base);tasaComision=10;
     }else if(tipo==='Especial 60%'){
-      total=porcentaje(neto,40);ajuste=neto-total;
+      total=porcentaje(neto,40);ajuste=neto-total;tasaComision=10;
     }else if(tipo==='Promotora 50%'){
       if(base<100000)throw new Error('Promotora 50% requiere mínimo $1,000. Puedes capturar $1,000 en el pago para aplicar el autoajuste.');
-      total=porcentaje(neto,50);ajuste=neto-total;comision=porcentaje(base,10);
+      total=porcentaje(neto,50);ajuste=neto-total;tasaComision=10;
     }else if(tipo==='Contado'){
       base=Math.min(centavos(input.aplicado??neto/100),neto);total=base;
     }else if(tipo==='Regalo')total=0;
+    const conservaTotal=(tipo==='Especial'&&base>0)||tipo==='Especial/Consigna'||(tipo==='Consigna'&&input.saldoGuardado===0);
+    if(conservaTotal&&input.existe&&!input.correccion&&input.saldoGuardado!=null)total=previo+centavos(input.saldoGuardado);
     const antes=positivo(total-previo);
+    if(['Consigna','Especial'].includes(tipo)&&importeSinRedondear>previo&&total>importeSinRedondear
+      &&ingresado>=importeSinRedondear-previo)ingresado=antes;
     if(tipo==='Regalo')pago=0;
     else if(tipo==='Consigna/PXC'){pago=total;abono=0;}
     else if(tipo==='Contado'){pago=antes;}
@@ -61,11 +68,9 @@
       pago=previo+abono;
       if(tipo!=='Consigna')pago=Math.min(pago,total);
     }
-    if(tipo==='Especial 60%')comision=porcentaje(pago,10);
-    // Persisted Venta.SaldoRestante is authoritative. The desktop screen differs
-    // for Especial/Contado base zero and Regalo; keep both results explicit.
+    const comision=porcentaje(tipo==='Especial 60%'?pago:base,tasaComision);
+    // The zero-base and Regalo modalities retain the original net balance.
     let saldo=positivo(total-pago);
-    if(tipo==='Consigna')saldo=positivo(monto-nota-ganancia-pago);
     if(['Especial','Contado'].includes(tipo)&&base===0)saldo=positivo(neto-pago);
     if(tipo==='Regalo')saldo=neto;
     if(neto<=0)saldo=0;
@@ -106,6 +111,6 @@
     const candidatas=participantes.filter(p=>p.monto>=1500).sort((a,b)=>b.monto-a.monto||a.nombre.localeCompare(b.nombre,'es-MX'));
     return {participantes,nivel,personasMinimo1500:candidatas.length,bonoCasa:casa,bonoEfectivo:efectivo,premios:candidatas.slice(0,premios.length).map((p,i)=>({...p,lugar:i+1,premio:premios[i]}))};
   }
-  const api={tipos,informativos,conAbonos,centavos,calcular,validarRegistro,arqueo,bonos};
+  const api={tipos,informativos,conAbonos,centavos,porcentajeEnPesos,calcular,validarRegistro,arqueo,bonos};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AmorRules=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

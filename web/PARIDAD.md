@@ -31,7 +31,7 @@ La interfaz muestra neto, ganancia, ajuste, pago anterior, abono actual, acumula
 
 - Regalo muestra saldo cero en `CalcularTodo`, pero el botón Guardar retorna sin persistir. La web conserva ese comportamiento de no registro; en la vista de cálculo el saldo procede del modelo, por lo que puede verse el neto.
 - Especial/Contado con MontoBase = 0: la pantalla usa la base cero, pero `Venta.SaldoRestante` usa MontoNeto como respaldo. Las tablas web usan el modelo guardado. Contado exige Monto Aplicado positivo al registrar.
-- Consigna con centavos: el pago sugerido se redondea al entero, pero el saldo del modelo se calcula con el importe original y la ganancia. Puede persistir una fracción de saldo cuando el sugerido quedó por debajo; no se agregó una tolerancia de liquidación inventada.
+- Consigna con centavos: la web aplica el mismo total redondeado al peso para sugerir el pago, calcular el saldo y liquidar. La comisión se genera al peso a partir de la base y el porcentaje de la modalidad.
 - El autoajuste de Consigna anterior a $1,000 retorna anticipadamente en el escritorio y asigna el pago de manera distinta al flujo normal. La web registra el dinero calculado como un movimiento y conserva explícitamente la base ajustada entre abonos; esta parte necesita cotejo funcional en Windows.
 - El motor permite calcular correcciones reemplazando el total sin sumarlo al anterior, pero la interfaz no habilita correcciones hasta trasladar los permisos, grupos/cortes y auditoría. La modalidad y base del cobro quedan bloqueadas una vez registrado.
 

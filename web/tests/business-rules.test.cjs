@@ -9,6 +9,25 @@ for(const [m,g,c,total] of [[999,0,0,999],[1000,350,150,650],[4999,1750,750,3249
 test('Consigna parcial conserva acumulado y movimiento separado',()=>{
  const r=calc('Consigna',2000,{acumulado:500,existe:true,pago:200});assert.equal(r.pagoCliente,700);assert.equal(r.abonoActual,200);assert.equal(r.saldo,600);assert.equal(r.comisionElegible,true);
 });
+test('Consigna usa el total redondeado al cobrar, abonar y liquidar',()=>{
+ const down=calc('Consigna',747.49);
+ assert.equal(down.pagoCliente,747);
+ assert.equal(down.saldo,0);
+ const up=calc('Consigna',747.50,{pago:747.50});
+ assert.equal(up.pagoCliente,748);
+ assert.equal(up.saldo,0);
+ const first=calc('Consigna',1747.50,{pago:200.25});
+ assert.equal(first.gananciaVendedora,612);
+ assert.equal(first.totalAPagar,1136);
+ assert.equal(first.saldo,935.75);
+ const end=calc('Consigna',1747.50,{acumulado:200.25,existe:true,saldoGuardado:935.75,pago:935.25});
+ assert.equal(end.abonoActual,935.75);
+ assert.equal(end.pagoCliente,1136);
+ assert.equal(end.saldo,0);
+ const previous=calc('Consigna',747.50,{acumulado:747.50,existe:true,saldoGuardado:0});
+ assert.equal(previous.totalAPagar,747.50);
+ assert.equal(previous.saldo,0);
+});
 test('Cobro existente no vuelve a sugerir el total',()=>{const r=calc('Consigna',2000,{acumulado:500,existe:true});assert.equal(r.abonoActual,0);assert.equal(r.pagoCliente,500);});
 test('Abono superior al saldo se topa; liquidada no recibe otro',()=>{
  assert.equal(calc('Especial',2000,{aplicado:1000,acumulado:900,existe:true,pago:500}).abonoActual,100);
@@ -34,11 +53,11 @@ test('Especial redondea el total al peso y mantiene la base exacta para comisió
 test('Los abonos de Especial respetan el total que se guardó en su primer cobro',()=>{
  const first=calc('Especial',747.50,{pago:200.25});
  assert.equal(first.saldo,547.75);
- const end=calc('Especial',747.50,{aplicado:747.50,existe:true,acumulado:200.25,totalEspecialGuardado:748,pago:547.75});
+ const end=calc('Especial',747.50,{aplicado:747.50,existe:true,acumulado:200.25,saldoGuardado:547.75,pago:547.25});
  assert.equal(end.abonoActual,547.75);
  assert.equal(end.pagoCliente,748);
  assert.equal(end.saldo,0);
- const previous=calc('Especial',747.50,{aplicado:747.50,existe:true,acumulado:747.50,totalEspecialGuardado:747.50,pago:0.50});
+ const previous=calc('Especial',747.50,{aplicado:747.50,existe:true,acumulado:747.50,saldoGuardado:0,pago:0.50});
  assert.equal(previous.abonoActual,0);
  assert.equal(previous.saldo,0);
 });
@@ -46,6 +65,18 @@ test('Especial/Consigna ejemplo explícito de fuente 390 = 72 + 210 + 108',()=>{
  const r=calc('Especial/Consigna',390,{consigna:72,especial:210});assert.equal(r.ajuste,108);assert.equal(r.pagoCliente,282);assert.equal(r.saldo,0);assert.equal(r.comisionPromotora,28);assert.equal(r.gananciaVendedora,0);
 });
 test('Especial/Consigna no duplica pago al consultar',()=>{const r=calc('Especial/Consigna',390,{consigna:72,especial:210,acumulado:282,existe:true});assert.equal(r.abonoActual,0);});
+test('Especial/Consigna cobra al peso y conserva la base de las dos partes',()=>{
+ const mixed=calc('Especial/Consigna',800,{consigna:200.25,especial:547.25});
+ assert.equal(mixed.montoBase,747.50);
+ assert.equal(mixed.pagoCliente,748);
+ assert.equal(mixed.saldo,0);
+});
+test('Las comisiones se generan redondeadas al peso desde la base de cada modalidad',()=>{
+ assert.equal(calc('Especial',7475).comisionPromotora,748);
+ assert.equal(calc('Especial',7474.90).comisionPromotora,747);
+ assert.equal(calc('Consigna',7475).comisionPromotora,748);
+ assert.equal(calc('Especial 60%',20000,{pago:7475}).comisionPromotora,748);
+});
 test('Especial 60% comisión sobre acumulado, habilitada al liquidar',()=>{
  const r=calc('Especial 60%',2500,{pago:500});assert.equal(r.totalAPagar,1000);assert.equal(r.ajuste,1500);assert.equal(r.comisionPromotora,50);assert.equal(r.comisionElegible,false);
  const end=calc('Especial 60%',2500,{acumulado:500,existe:true,pago:500});assert.equal(end.comisionPromotora,100);assert.equal(end.comisionElegible,true);

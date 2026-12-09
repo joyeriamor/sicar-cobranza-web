@@ -77,9 +77,7 @@ function loadOperation(correction=false){
 }
 function operationInput(){
   const val=id=>document.getElementById(id).value;
-  const totalEspecialGuardado=activeOperation?.tipo==='Especial'&&!correctingOperation
-    ?(AmorRules.centavos(activeOperation.pagoCliente)+AmorRules.centavos(activeOperation.saldo))/100:undefined;
-  return {monto:activeSale.amount,tipo:val('op-type'),nota:val('op-note'),aplicado:val('op-applied'),pase:val('op-exchange'),consigna:val('op-consigna'),especial:val('op-special'),pago:val('op-payment'),acumulado:activeOperation?.pagoCliente||0,existe:!!activeOperation&&!correctingOperation,netoAjustado:correctingOperation?undefined:activeOperation?.montoNeto,totalEspecialGuardado,correccion:correctingOperation};
+  return {monto:activeSale.amount,tipo:val('op-type'),nota:val('op-note'),aplicado:val('op-applied'),pase:val('op-exchange'),consigna:val('op-consigna'),especial:val('op-special'),pago:val('op-payment'),acumulado:activeOperation?.pagoCliente||0,existe:!!activeOperation&&!correctingOperation,netoAjustado:correctingOperation?undefined:activeOperation?.montoNeto,saldoGuardado:activeOperation?.saldo,correccion:correctingOperation};
 }
 function needsCreditFolio(result){
   const eligible=result.tipo==='Consigna'&&result.saldo===0;
@@ -114,7 +112,7 @@ function previewOperation(){
     document.getElementById('op-credit-folio-label').hidden=!showCredit;
     creditField.required=required;
     creditField.readOnly=!required&&!correctingOperation;
-    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(r.tipo==='Especial'?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir datos, si tu cuenta está habilitada.</p>':''}`;
+    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${r.informativo?'Concepto informativo: no genera comisión.':r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.'}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir datos, si tu cuenta está habilitada.</p>':''}`;
     error.textContent='';save.disabled=false;
   }catch(e){
     error.textContent=e.message;
@@ -135,7 +133,8 @@ function submitOperation(event){
     if(operationFor(activeSale)!==activeOperation)throw new Error('El cobro ya cambió. Cierra y vuelve a abrir la captura.');
     const input=operationInput(),r=AmorRules.validarRegistro(input),date=new Date().toISOString();
     const creditNoteFolio=readCreditFolio(r);
-    if(activeOperation&&(!r.manejaAbonos||r.abonoActual<=0))throw new Error('Esta operación ya está registrada. Captura un abono positivo cuando exista saldo.');
+    const liquidacionPorRedondeo=r.tipo==='Consigna'&&activeOperation?.saldo>0&&r.pagoCliente>0&&r.saldo===0;
+    if(activeOperation&&(!r.manejaAbonos||(r.abonoActual<=0&&!liquidacionPorRedondeo)))throw new Error('Esta operación ya está registrada. Captura un abono positivo cuando exista saldo.');
     if(r.tipo==='Regalo'){document.getElementById('operation-dialog').close();toast('Regalo confirmado: sin registro financiero, comisión ni efecto en el corte.');return;}
     const existingCommission=ledger.commissions.find(c=>c.sale===activeSale.id);
     const operation={...r,creditNoteFolio,group,sale:activeSale.id,input,date,notes:document.getElementById('op-notes').value.trim()};
