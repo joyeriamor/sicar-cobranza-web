@@ -17,6 +17,20 @@ function capture(a,sale,type,payment,applied='1200'){
  for(const [id,value] of Object.entries({'op-type':type,'op-note':'0','op-applied':applied,'op-exchange':'0','op-consigna':'0','op-special':'0','op-payment':payment,'op-method':'Efectivo','op-notes':'Prueba'}))a.node(id).value=value;
  a.run('submitOperation({preventDefault(){}})');
 }
+test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el cobro',()=>{
+ const a=start();
+ a.run("commitCommand('sale.create',{group:1,folio:'31646',name:'Cliente de prueba',date:'2026-11-05',amount:10400});");
+ const id=a.run('sales.at(-1).id');
+ a.run("commitCommand('sale.import',{group:1,folio:'31646',name:'Cliente de prueba',date:'2026-11-05',amount:10400,cancellation:{date:'2026-11-06',amount:-10400}});");
+ assert.equal(a.run("sales.filter(s=>s.folio==='31646').length"),1);
+ assert.equal(a.run('sales.at(-1).id'),id);
+ assert.equal(a.run('balance(sales.at(-1))'),0);
+ assert.match(a.run('rows([sales.at(-1)])'),/pill cancelled[^>]*>Cancelado/);
+ assert.doesNotMatch(a.run('rows([sales.at(-1)])'),/data-pay/);
+ capture(a,id,'Especial','500','10400');
+ assert.match(a.node('op-error').textContent,/cancelado/);
+ assert.equal(a.run('ledger.payments.length'),0);
+});
 test('Application renders all sections without runtime errors',()=>{
  const a=start();for(const section of ['resumen','rutas','grupos','nuevaVenta','movimientos','ventas','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
 });

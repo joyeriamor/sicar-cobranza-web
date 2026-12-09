@@ -25,7 +25,7 @@
         const c = collectionBySale.get(v.id);
         const route = c ? groups.findIndex(g => g.id === c.id_grupo)
           : groups.findIndex(g => g.advisor === String(v.id_asesor) && g.open);
-        return {id:v.id, route, advisor:String(v.id_asesor), date:v.fecha, folio:v.folio, name:v.cliente_nombre, amount:v.monto};
+        return {id:v.id, route, advisor:String(v.id_asesor), date:v.fecha, folio:v.folio, name:v.cliente_nombre, amount:v.monto, cancelledOn:v.cancelada_el};
       }),
       operations:rows.collections.map(c => {
         const amount = saleById.get(c.id_venta)?.monto || 0;

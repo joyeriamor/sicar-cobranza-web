@@ -32,8 +32,9 @@ function operationDialog(){
 }
 let activeSale,activeOperation,correctingOperation=false;
 function openOperation(id){
-  const list=workSales();
-  if(!list.length){toast('Registra o importa una venta antes de capturar un cobro.');return;}
+  if(workSales().find(s=>s.id===Number(id))?.cancelledOn){toast('Este folio está cancelado.');return;}
+  const list=workSales().filter(s=>!s.cancelledOn);
+  if(!list.length){toast('No hay ventas disponibles para registrar cobros.');return;}
   if(operatorWorkspace()&&!workGroup()&&!operationFor(list.find(s=>s.id===Number(id)))){openWorkspace();return;}
   operationDialog();
   const selected=list.find(s=>s.id===Number(id))||list.find(s=>!operationFor(s)||balance(s)>0)||list[0];
@@ -101,6 +102,7 @@ function submitOperation(event){
   event.preventDefault();
   if(window.AmorRemote?.live)return submitRemoteOperation();
   try{
+    if(sales.find(s=>s.id===activeSale.id)?.cancelledOn)throw new Error('Este folio está cancelado.');
     AmorWorkflow.openGroup(ledger,activeOperation?.group??activeSale.route+1);
     if(operationFor(activeSale)!==activeOperation)throw new Error('El cobro ya cambió. Cierra y vuelve a abrir la captura.');
     const input=operationInput(),r=AmorRules.validarRegistro(input),date=new Date().toISOString();
@@ -122,6 +124,7 @@ async function submitRemoteOperation(){
   const error=document.getElementById('op-error');
   if(save.disabled)return;
   try{
+    if(sales.find(s=>s.id===activeSale.id)?.cancelledOn)throw new Error('Este folio está cancelado.');
     const group=Number(document.getElementById('op-group').value);
     if(!canWriteInGroup(group))throw new Error('Selecciona este grupo como grupo de trabajo para registrar cobros.');
     const data=operationInput();

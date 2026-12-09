@@ -60,6 +60,22 @@ test('Omite totales negativos o en cero del reporte SICAR y avisa de importes il
   assert.deepEqual(result.issues,[{row:'Fila 5',message:'Importe inválido.'}]);
   assert.deepEqual(result.rows,[{date:'2026-11-07',folio:'105',name:'Ana Rivera',amount:7172}]);
 });
+test('Conserva un solo ticket cancelado cuando el positivo y el negativo llevan X',()=>{
+  const result=parseExcelRows([
+    ['Documento','Fecha','Folio','Cliente','Est','Total'],
+    ['Ticket','06/11/2026','31646','Ana Rivera','X','-$ 10,400.00'],
+    ['Ticket','05/11/2026','31646','Ana Rivera','X','$ 10,400.00'],
+    ['Ticket','05/11/2026','31501','Rosa Pérez','V','$ 3,450.00'],
+    ['Ticket','06/11/2026','31501','Rosa Pérez','X','-$ 3,450.00'],
+    ['Ticket','05/11/2026','31502','Rosa Pérez','X','$ 2,500.00'],
+    ['Ticket','06/11/2026','31502','Rosa Pérez','X','-$ 1,500.00']
+  ]);
+  assert.deepEqual(result.issues,[]);
+  assert.deepEqual(result.omittedTotals,{negative:2,zero:0});
+  assert.deepEqual(result.rows.map(sale=>[sale.folio,sale.amount,sale.cancellation??null]),[
+    ['31646',10400,{date:'2026-11-06',amount:-10400}],['31501',3450,null],['31502',2500,null]
+  ]);
+});
 test('Convierte fecha numérica y diferencia los calendarios de Excel',()=>{
   assert.equal(dateValue(2),'1900-01-01');
   assert.equal(dateValue(2,true),'1904-01-03');

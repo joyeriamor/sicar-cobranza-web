@@ -60,27 +60,51 @@
 
   function parseExcelRows(rows, date1904 = false, readCell = value => value) {
     let columns;
+    let statusColumn=-1;
     const header = rows.slice(0,30).findIndex(row => {
       const labels = row.map(cell => String(readCell(cell)??'').trim().toLowerCase());
       if (!labels.includes('documento')) return false;
       columns = headers.map(label => labels.findIndex(value => value.includes(label.toLowerCase())));
+      statusColumn = labels.findIndex(value=>['est','est.','estado','estatus'].includes(value));
       return columns.every(column => column>=0) && new Set(columns).size===headers.length;
     });
     if (header < 0) throw new Error('En la primera hoja deben aparecer Documento, Fecha, Folio, Cliente y Total.');
     const omittedTotals = {negative:0,zero:0};
-    const result = collect(rows.slice(header+1).map((cells,index)=>({cells,label:'Fila '+(header+index+2)})),({cells})=>{
+    const reversals=[];
+    const marked=new WeakSet();
+    const result = collect(rows.slice(header+1).map((cells,index)=>({cells,label:'Fila '+(header+index+2)})),({cells,label})=>{
       if (String(readCell(cells[columns[0]])??'').trim() !== 'Ticket') return null;
       const values = columns.slice(1).map((column,index)=>readCell(cells[column],headers[index+1]));
       const missing = values.findIndex(value=>value==null||value==='');
       if (missing!==-1) throw new Error(`Falta el valor de ${headers[missing+1]}.`);
       const [date,folio,name,total] = values;
       const amount = amountValue(total);
+      const cancelled = statusColumn>=0 && String(readCell(cells[statusColumn])??'').trim().toUpperCase()==='X';
       if (amount<=0) {
         omittedTotals[amount<0?'negative':'zero']++;
+        if(amount<0&&cancelled)reversals.push({...record(date,folio,name,-amount,date1904),label});
         return null;
       }
-      return record(date,folio,name,amount,date1904);
+      const sale=record(date,folio,name,amount,date1904);
+      if(cancelled)marked.add(sale);
+      return sale;
     });
+    const key=sale=>`${sale.folio}|${sale.amount}`;
+    const positives=new Map();
+    for(const row of result.rows.filter(sale=>marked.has(sale))){
+      const id=key(row);
+      if(!positives.has(id))positives.set(id,[]);
+      positives.get(id).push(row);
+    }
+    for(const reversal of reversals.sort((a,b)=>a.date.localeCompare(b.date))){
+      const matches=(positives.get(key(reversal))??[]).filter(row=>row.date<=reversal.date);
+      if(matches.length>1){
+        result.issues.push({row:reversal.label,message:'Hay más de un Ticket positivo con el mismo folio e importe.'});
+      }else if(matches.length===1&&!matches[0].cancellation){
+        matches[0].cancellation={date:reversal.date,amount:-reversal.amount};
+        omittedTotals.negative--;
+      }
+    }
     return {...result,omittedTotals};
   }
 
@@ -205,15 +229,21 @@ function importView(){
 }
 
 function showImportPreview(result){
-  const duplicates = new Set(sales.map(s=>s.date+'|'+s.folio));
-  const rows = result.rows.filter(row=>!duplicates.has(row.date+'|'+row.folio));
+  const known = new Map(sales.map(s=>[s.date+'|'+s.folio,s]));
+  const rows = result.rows.filter(row=>{
+    const prior=known.get(row.date+'|'+row.folio);
+    return !prior||(row.cancellation&&!prior.cancelledOn);
+  });
   const existing = result.rows.length-rows.length;
   const {negative=0,zero=0} = result.omittedTotals??{};
+  const cancelled = rows.filter(row=>row.cancellation);
+  const visible = [...cancelled,...rows.filter(row=>!row.cancellation)].slice(0,30);
   importPreview=rows;
   document.getElementById('import-preview').innerHTML=`<p>${rows.length} listas para guardar · ${existing} duplicadas conocidas · ${result.issues.length} por revisar</p>
+    ${cancelled.length?`<p><span class="pill cancelled">${cancelled.length} con estado Cancelado</span> Estos folios quedan bloqueados para cobranza.</p>`:''}
     ${negative||zero?`<p class="muted">Tickets omitidos por su total (${[negative&&`${negative} con total negativo`,zero&&`${zero} con total en cero`].filter(Boolean).join(' y ')}). Solo se guardan ventas con un total mayor a cero.</p>`:''}
-    ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Cliente</th><th>Total</th></tr></thead>
-    <tbody>${rows.slice(0,30).map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.folio)}</td><td>${esc(r.name)}</td><td>${mxn(r.amount)}</td></tr>`).join('')}</tbody></table></div>`:''}
+    ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Cliente</th><th>Total</th><th>Estado</th></tr></thead>
+    <tbody>${visible.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.folio)}</td><td>${esc(r.name)}</td><td>${mxn(r.amount)}</td><td>${r.cancellation?'<span class="pill cancelled">Cancelado</span>':'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
     ${rows.length>30?'<p>Se muestran las primeras 30 ventas.</p>':''}
     ${result.issues.length?`<details><summary>Ver renglones omitidos</summary><ul>${result.issues.slice(0,100).map(i=>`<li>${esc(i.row)} · ${esc(i.message)}</li>`).join('')}</ul>${result.issues.length>100?'<p>Se muestran los primeros 100 avisos.</p>':''}</details>`:''}`;
   document.getElementById('import-save').disabled=!rows.length;
@@ -259,14 +289,14 @@ document.addEventListener('submit',async event=>{
     if(window.AmorRemote?.live)result=await window.AmorRemote.command('sale.import',{group,rows});
     else{
       let next=ledger;
-      for(const row of rows)next=AmorWorkflow.apply(next,{id:crypto.randomUUID(),type:'sale.create',data:{...row,group}});
+      for(const row of rows)next=AmorWorkflow.apply(next,{id:crypto.randomUUID(),type:'sale.import',data:{...row,group}});
       saveLedger(next);
       syncCatalogs();
       render();
-      result={insertadas:rows.length,duplicadas:0};
+      result={insertadas:rows.length,duplicadas:0,canceladas:rows.filter(row=>row.cancellation).length};
     }
     clearImportPreview();
-    toast(`${result.insertadas} ventas guardadas · ${result.duplicadas} duplicadas omitidas.`);
+    toast(`${result.insertadas} ventas nuevas · ${result.duplicadas} duplicadas omitidas${result.canceladas?` · ${result.canceladas} marcadas como canceladas`:''}.`);
   }catch(error){status.textContent=error.message;save.disabled=false;}
 });
 }

@@ -27,3 +27,4 @@ body{background:var(--bg);color:var(--ink)}::selection{background:var(--accent);
 .work-context{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px clamp(18px,4vw,40px);background:var(--surface);border-bottom:1px solid var(--line)}
 .work-context[hidden]{display:none}
 .work-context .button{min-height:34px;padding:8px 14px}
+.pill.cancelled{background:#ffe2e2;color:#951e28;font-weight:700}

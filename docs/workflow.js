@@ -47,11 +47,18 @@
     const g=openGroup(s,data.group),name=required(data.name,'Nombre del grupo');
     if(s.groups.some(x=>x.id!==g.id&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('Ya existe otro grupo con ese nombre.');g.name=name;break;
    }
-   case 'sale.create':{
+   case 'sale.create':case 'sale.import':{
     const g=openGroup(s,data.group),folio=required(data.folio,'Folio'),saleDate=required(data.date,'Fecha');
     if(!/^\d{4}-\d{2}-\d{2}$/.test(saleDate)||Number.isNaN(Date.parse(saleDate))||new Date(saleDate).toISOString().slice(0,10)!==saleDate)throw new Error('Fecha inválida.');
-    if(s.sales.some(x=>x.folio===folio&&x.date===saleDate))throw new Error('Ya existe ese folio en esa fecha.');
-    s.sales.push({id:Math.max(0,...s.sales.map(x=>x.id))+1,folio,name:required(data.name,'Cliente'),amount:positive(data.amount),route:g.id-1,date:saleDate,advisor:g.advisor,basePaid:0});break;
+    const amount=positive(data.amount),cancelledOn=type==='sale.import'?data.cancellation?.date:null;
+    const prior=s.sales.find(x=>x.folio===folio&&x.date===saleDate);
+    if(prior){
+     if(!cancelledOn||prior.advisor!==g.advisor||prior.amount!==amount)throw new Error('Ya existe ese folio en esa fecha.');
+     prior.cancelledOn??=cancelledOn;
+    }else{
+     s.sales.push({id:Math.max(0,...s.sales.map(x=>x.id))+1,folio,name:required(data.name,'Cliente'),amount,route:g.id-1,date:saleDate,advisor:g.advisor,basePaid:0,cancelledOn});
+    }
+    break;
    }
    case 'difference.create':{
     openGroup(s,data.group);
