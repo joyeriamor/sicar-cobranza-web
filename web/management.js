@@ -198,8 +198,19 @@ function cutView(){
  cutGroup=g.id;
  const close=ledger.closings.find(c=>c.group===g.id),r=close?.report||AmorWorkflow.summary(ledger,g.id);
  const label={cobros:'Cobros',differences:'Diferencias',commissions:'Comisiones pagadas',overdue:'Comisiones atrasadas',recoveries:'Recuperaciones',enrollments:'Inscripciones',total:'Importe del corte'};
- let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')+`<section class="panel report-card"><label>Grupo / corte<select id="cut-group">${groupChoices(g.id)}</select></label><dl class="calculation">${Object.entries(label).map(([k,name])=>`<div${k==='total'?' class="summary-total summary-total-primary"':''}><dt>${name}</dt><dd class="money">${mxn(r[k])}</dd></div>`).join('')}</dl><div class="commission-actions"><button class="button secondary" data-export-cut="${g.id}" data-cut-format="xlsx">↓ Exportar corte a Excel</button><button class="button secondary" data-export-cut="${g.id}" data-cut-format="pdf">↓ Exportar a PDF</button></div></section>`;
- if(close){html+=`<section class="panel report-card"><h2>Corte cerrado</h2><p>${esc(new Date(close.date).toLocaleString('es-MX'))}</p><dl class="calculation">${[['Efectivo',close.cash],['Depósitos',close.deposit],['Gastos',close.totalGastos],['Por entregar',close.esperado,true],['Total entregado',close.totalEntregado,true],['Diferencia',close.difference,true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${mxn(v)}</dd></div>`).join('')}</dl><p class="muted">Los movimientos de este grupo están bloqueados.</p><ul>${close.expenses.map(e=>`<li>${esc(e.concept)}: ${mxn(e.monto)}</li>`).join('')}</ul></section>`;}
+ let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')
+  +`<section class="panel report-card"><label>Grupo / corte<select id="cut-group">${groupChoices(g.id)}</select></label>
+    <dl class="calculation">${Object.entries(label).map(([k,name])=>`<div${k==='total'?' class="summary-total summary-total-primary"':''}><dt>${name}</dt><dd class="money">${mxn(r[k])}</dd></div>`).join('')}</dl></section>`;
+ if(close){
+  html+=`<section class="panel report-card" aria-labelledby="cut-closed-title">
+   <h2 id="cut-closed-title" tabindex="-1">Corte cerrado</h2><p>${esc(reportMoment(close.date))}</p>
+   <div class="commission-actions" role="group" aria-label="Descargar reporte del corte">
+    <button class="button primary" data-export-cut="${g.id}" data-cut-format="xlsx">↓ Exportar corte a Excel</button>
+    <button class="button secondary" data-export-cut="${g.id}" data-cut-format="pdf">↓ Exportar corte a PDF</button>
+   </div>
+   <dl class="calculation">${[['Efectivo',close.cash],['Depósitos',close.deposit],['Gastos',close.totalGastos],['Por entregar',close.esperado,true],['Total entregado',close.totalEntregado,true],['Diferencia',close.difference,true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${mxn(v)}</dd></div>`).join('')}</dl>
+   <ul>${close.expenses.map(e=>`<li>${esc(e.concept)}: ${mxn(e.monto)}</li>`).join('')}</ul></section>`;
+ }
  else if(canWriteInGroup(g.id))html+=formBox('group.close','Cerrar corte',`<input type="hidden" name="group" value="${g.id}">`+field('cash','Efectivo entregado','number',0,'min="0" step="0.01"')+field('deposit','Depósitos entregados','number',0,'min="0" step="0.01"')+'<div class="expense-list"><h3>Gastos</h3><div id="expense-rows"></div><button type="button" class="button secondary" data-add-expense>＋ Agregar gasto</button></div>','Guardar arqueo y cerrar corte');
  return html;
 }
@@ -245,33 +256,44 @@ document.addEventListener('submit',async event=>{
   try{selectWorkGroup(new FormData(form).get('group'));}catch(error){toast(error.message);}
   return;
  }
- if(!form.dataset?.command)return;event.preventDefault();
+ const action=form.dataset?.command;
+ if(!action)return;
+ event.preventDefault();
  const save=form.querySelector('button[type=submit],button:not([type])');
  if(save?.disabled)return;
  try{
   const data=Object.fromEntries(new FormData(form));
-  if(form.dataset.command==='group.rename'&&operatorWorkspace())throw new Error('Esta acción requiere acceso de administrador.');
+  if(action==='group.rename'&&operatorWorkspace())throw new Error('Esta acción requiere acceso de administrador.');
   if(data.group&&!canWriteInGroup(data.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
-  if(form.dataset.command==='bonus.register'&&!confirm('¿Registrar el bono completo para este grupo?'))return;
-  if(form.dataset.command==='group.close'){
+  if(action==='bonus.register'&&!confirm('¿Registrar el bono completo para este grupo?'))return;
+  if(action==='group.close'){
    data.expenses=[...form.querySelectorAll('[data-expense-row]')].map(row=>({concept:row.querySelector('[name="expenseConcept"]').value,monto:row.querySelector('[name="expenseAmount"]').value}));
    if(!confirm('¿Guardar el arqueo y cerrar este corte? Los movimientos del grupo quedarán bloqueados.'))return;
   }
-  if(window.AmorRemote?.live){
+  const remote=window.AmorRemote?.live;
+  let result;
+  if(remote){
    if(save)save.disabled=true;
-   const result=await window.AmorRemote.command(form.dataset.command,data);
-   if(form.dataset.command==='group.create'){
-    selectWorkGroup(result.id);
-    toast(result.reutilizado?'Se seleccionó el grupo existente.':'Grupo creado y seleccionado.');
-   }else{
-    toast('Operación guardada en Supabase.');
-   }
-   if(form.dataset.command==='profile.set')void loadUsers().catch(error=>toast(error.message));
+   result=await window.AmorRemote.command(action,data);
   }else{
    form.dataset.commandId??=crypto.randomUUID();
-   commitCommand(form.dataset.command,data,form.dataset.commandId);
-   toast('Operación guardada en este navegador.');
+   commitCommand(action,data,form.dataset.commandId);
   }
+  if(action==='group.close'){
+   const closedGroup=Number(data.group);
+   if(cutGroup!==closedGroup){
+    cutGroup=closedGroup;
+    if(page==='arqueos')render();
+   }
+   if(page==='arqueos')document.getElementById('cut-closed-title')?.focus();
+   toast('Corte cerrado. Descarga el reporte en Excel o PDF.');
+  }else if(remote&&action==='group.create'){
+   selectWorkGroup(result.id);
+   toast(result.reutilizado?'Se seleccionó el grupo existente.':'Grupo creado y seleccionado.');
+  }else{
+   toast(remote?'Operación guardada en Supabase.':'Operación guardada en este navegador.');
+  }
+  if(remote&&action==='profile.set')void loadUsers().catch(error=>toast(error.message));
  }catch(e){form.querySelector('.management-error').textContent=e.message;}
  finally{if(save)save.disabled=false;}
 });

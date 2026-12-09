@@ -302,9 +302,24 @@ test('Entrar sin grupo conserva el asesor y permite consultar cortes',()=>{
  assert.match(a.node('work-context').innerHTML,/Asesor de demostración.*Sin grupo activo/);
  a.run("requireWorkspace('usuario');page='arqueos';render()");
  assert.equal(a.node('work-dialog').open,false);
- assert.match(a.node('main').innerHTML,/Exportar corte/);
+ assert.doesNotMatch(a.node('main').innerHTML,/data-export-cut/);
  assert.doesNotMatch(a.node('main').innerHTML,/Cerrar corte/);
  assert.equal(a.run('canWriteInGroup(1)'),false);
  a.run("resetWorkspace();requireWorkspace('usuario');");
  assert.equal(a.node('work-dialog').open,true);
+});
+
+test('Excel y PDF se habilitan en la confirmación y se conservan en el corte guardado',async()=>{
+ const a=start();
+ a.run("page='arqueos';cutGroup=2;render()");
+ assert.doesNotMatch(a.node('main').innerHTML,/data-export-cut/);
+ await assert.rejects(a.run("exportCutFile(2,'xlsx')"),/disponible al cerrar el corte/);
+ a.run("commitCommand('group.close',{group:2,cash:0,deposit:0})");
+ const closed=a.node('main').innerHTML;
+ assert.match(closed,/Corte cerrado[\s\S]*data-export-cut="2" data-cut-format="xlsx"/);
+ assert.match(closed,/data-export-cut="2" data-cut-format="pdf"/);
+ assert.doesNotMatch(closed,/data-command="group.close"/);
+ const reopened=start(a.storage);
+ reopened.run("page='arqueos';cutGroup=2;render()");
+ assert.match(reopened.node('main').innerHTML,/data-export-cut="2"/);
 });

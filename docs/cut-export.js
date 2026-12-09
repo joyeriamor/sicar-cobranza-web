@@ -203,7 +203,7 @@ async function cutPdf(rows){
 
 async function exportCutFile(id,format){
  const group=ledger.groups.find(g=>g.id===id);
- if(!group)return;
+ if(!group||!ledger.closings.some(c=>c.group===id))throw new Error('El reporte estará disponible al cerrar el corte.');
  const rows=buildCutExport(group);
  const blob=format==='pdf'?await cutPdf(rows):await cutExcel(rows);
  const link=document.createElement('a'),url=URL.createObjectURL(blob);
