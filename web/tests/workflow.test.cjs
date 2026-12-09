@@ -73,6 +73,44 @@ test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el
 test('Application renders all sections without runtime errors',()=>{
  const a=start();for(const section of ['resumen','rutas','grupos','importar','movimientos','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
 });
+test('La vista previa forma el folio con el asesor y conserva los ceros del ticket',()=>{
+ const a=start();
+ a.run(`ledger.advisors[0].name='Andrea';
+  commitCommand('advisor.route',{advisor:ledger.advisors[0].id,routeNumber:'007'});
+  var ticket={folio:'0031646',date:'2026-11-05',name:'Cliente de prueba',amount:250};
+  showImportPreview({rows:[ticket],issues:[]},ledger.advisors[0]);`);
+ assert.match(a.node('import-preview').innerHTML,/>AND0031646</);
+ assert.equal(a.run('importPreview[0].folio'),'0031646');
+ a.run("commitCommand('sale.import',{...ticket,group:1});");
+ assert.equal(a.run('sales.at(-1).folio'),'AND0031646');
+ assert.match(a.run('routeLabel(sales.at(-1))'),/Ruta 007/);
+ a.run('showImportPreview({rows:[ticket],issues:[]},ledger.advisors[0]);');
+ assert.equal(a.run('importPreview.length'),0);
+});
+test('El reporte toma la fecha de pago y cuenta una sola vez cada comisión de un corte anterior',()=>{
+ const a=start();
+ a.run(`ledger.commissions=[
+  {id:'1',group:2,paidGroup:1,folio:'AND0031646',name:'Cliente de prueba',amount:350.5,tipo:'Consigna',
+   date:'2026-11-08T17:00:00Z',paid:true,paidAt:'2026-12-08T21:00:00Z'},
+  {id:'2',group:1,amount:300,date:'2026-12-08T21:00:00Z',paid:false}
+ ];
+ ledger.overdue=[
+  {id:'3',group:1,folio:'AND0031646',name:'Cliente de prueba',amount:350.5,date:'2026-12-08T21:00:00Z',paidAt:'2026-12-08T21:00:00Z'},
+  {id:'4',group:1,folio:'Grupo manual',name:'Cliente manual',amount:50,month:'Noviembre',date:'2026-12-01T20:00:00Z',paidAt:'2026-12-09T01:00:00Z'}
+ ];
+ window.AmorRemote={live:true,admin:true};location.hash='#comisiones-pagadas';navigate();
+ Object.assign(reportState,{from:'2026-12-08',to:'2026-12-08',group:'1'});render();`);
+ assert.equal(a.run('selectReports().length'),2);
+ assert.match(a.node('main').innerHTML,/>Pago desde/);
+ assert.match(a.node('main').innerHTML,/Total pagado mostrado[^$]*\$400\.50/);
+ assert.equal(a.run("reportState.group='2';selectReports().length"),0);
+});
+test('Liquidado aparece con el indicador destacado en Cobranza y el reporte',()=>{
+ const a=start();
+ capture(a,1,'Especial','1200');
+ assert.match(a.run('table([sales[0]])'),/class="pill liquidado">Liquidado/);
+ assert.match(a.run("reportsTable(reportRows('cobros'))"),/class="pill liquidado">Liquidado/);
+});
 test('Comisiones arranca en el corte activo y filtra atrasadas por folio, grupo y fecha de generación',()=>{
  const a=start();
  a.run(`activeGroupId=1;page='comisiones';

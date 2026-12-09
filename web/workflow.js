@@ -6,6 +6,13 @@
  const required=(x,label)=>{const v=String(x??'').trim();if(!v)throw new Error(label+' es obligatorio.');return v;};
  const money=x=>R.centavos(x??0)/100;
  const positive=x=>{const n=money(x);if(n<=0)throw new Error('El importe debe ser mayor a cero.');return n;};
+ const importFolio=(folio,advisorName)=>/^\d+$/.test(folio)
+  ?Array.from(advisorName.trim()).slice(0,3).join('').toLocaleUpperCase('es-MX')+folio:folio;
+ function routeNumber(value){
+  const route=String(value??'').trim();
+  if(!/^\d{1,12}$/.test(route))throw new Error('El número de ruta debe tener de 1 a 12 dígitos.');
+  return route;
+ }
  const signedCents=n=>n<0?-R.centavos(-n):R.centavos(n);
  const sum=(list,fn)=>list.reduce((s,x)=>s+signedCents(fn(x)||0),0)/100;
  function openGroup(s,id){const g=s.groups.find(g=>g.id===Number(id));if(!g)throw new Error('Selecciona un grupo existente.');if(!g.open)throw new Error('El corte está cerrado; no admite modificaciones.');return g;}
@@ -36,7 +43,12 @@
   if(s.commands.includes(id))return s;
   const record={id,group:Number(data.group),date};
   switch(type){
-   case 'advisor.create':s.advisors.push({id,name:required(data.name,'Nombre del asesor')});break;
+   case 'advisor.create':s.advisors.push({id,name:required(data.name,'Nombre del asesor'),routeNumber:data.routeNumber?routeNumber(data.routeNumber):null});break;
+   case 'advisor.route':{
+    const advisor=s.advisors.find(a=>a.id===data.advisor);
+    if(!advisor)throw new Error('Selecciona un asesor existente.');
+    advisor.routeNumber=routeNumber(data.routeNumber);break;
+   }
    case 'group.create':{
     const advisor=s.advisors.find(a=>a.id===data.advisor);if(!advisor)throw new Error('Selecciona un asesor.');
     const name=required(data.name,'Nombre del grupo');
@@ -48,10 +60,13 @@
     if(s.groups.some(x=>x.id!==g.id&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('Ya existe otro grupo con ese nombre.');g.name=name;break;
    }
    case 'sale.create':case 'sale.import':{
-    const g=openGroup(s,data.group),folio=required(data.folio,'Folio'),saleDate=required(data.date,'Fecha');
+    const g=openGroup(s,data.group),original=required(data.folio,'Folio'),saleDate=required(data.date,'Fecha');
+    const advisor=s.advisors.find(a=>a.id===g.advisor);
+    const folio=type==='sale.import'?importFolio(original,advisor?.name??''):original;
     if(!/^\d{4}-\d{2}-\d{2}$/.test(saleDate)||Number.isNaN(Date.parse(saleDate))||new Date(saleDate).toISOString().slice(0,10)!==saleDate)throw new Error('Fecha inválida.');
     const amount=positive(data.amount),cancelledOn=type==='sale.import'?data.cancellation?.date:null;
-    const prior=s.sales.find(x=>x.folio===folio&&x.date===saleDate);
+    const prior=s.sales.find(x=>x.date===saleDate&&(x.folio===folio||
+     (type==='sale.import'&&x.advisor===g.advisor&&x.folio===original)));
     if(prior){
      if(!cancelledOn||prior.advisor!==g.advisor||prior.amount!==amount)throw new Error('Ya existe ese folio en esa fecha.');
      prior.cancelledOn??=cancelledOn;
@@ -101,6 +116,6 @@
   }
   s.commands.push(id);s.audit.push({id,date,action:type,group:record.group||null});return s;
  }
- const api={normalize,openGroup,summary,apply};
+ const api={normalize,openGroup,summary,apply,importFolio};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AmorWorkflow=api;
 })(globalThis);

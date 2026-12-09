@@ -3,12 +3,15 @@ const reportColumns={
   cobros:['Fecha','Grupo','Asesor','Folio','Cliente','Modalidad','Venta','Nota de crédito','Neto','Base','Ganancia','Ajuste','Acumulado','Saldo','Estado'],
   abonos:['Fecha','Grupo','Asesor','Folio','Cliente','Tipo','Forma de pago','Importe','Observaciones'],
   comisiones:['Fecha','Grupo','Asesor','Folio','Cliente','Concepto','Importe','Estado','Fecha de pago'],
+  pagadas:['Fecha de pago','Corte que pagó','Asesor','Grupo de origen','Folio / Referencia','Cliente','Concepto','Comisión pagada'],
   operaciones:['Fecha','Grupo','Asesor','Folio / Referencia','Cliente','Concepto','Importe','Pago','Diferencia','Detalle'],
   cierres:['Fecha','Grupo','Asesor','Importe del corte','Gastos','Efectivo','Depósitos','Diferencia','Estado']
 };
-const reportTitles={cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
+const reportTitles={cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',pagadas:'Comisiones pagadas',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
 const reportState={kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''};
-function clearReportFilters(){Object.assign(reportState,{kind:'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''});}
+function clearReportFilters(){
+  Object.assign(reportState,{kind:location.hash==='#comisiones-pagadas'?'pagadas':'cobros',group:'',advisor:'',from:'',to:'',query:'',status:''});
+}
 const reportDate=value=>value?new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'}):'';
 const reportMoment=value=>value?new Date(value).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}):'';
 const reportStatus=kind=>({cobros:['Pendiente','Con abonos','Liquidado'],comisiones:['Pendiente','Seleccionada','Pagada'],
@@ -34,6 +37,36 @@ function reportRows(kind){
     const state=c.paid?'Pagada':c.selected?'Seleccionada':'Pendiente';
     return row(c,[...reference(c),c.tipo,c.amount,state,reportMoment(c.paidAt)],state);
   });
+  if(kind==='pagadas'){
+    const paidRow=(c,group,origin,concept)=>{
+      const date=reportDate(c.paidAt);
+      const advisor=groupIndex.get(group)?.advisor||'';
+      return {group,advisor,date,paidAt:c.paidAt,cells:[reportMoment(c.paidAt),
+        groupIndex.has(group)?groupCaption(groupIndex.get(group)):`#${group}`,advisorIndex.get(advisor)||'',
+        origin,c.folio,c.name,concept,c.amount]};
+    };
+    const represented=new Map();
+    const paymentKey=(c,group)=>JSON.stringify([group,c.paidAt,c.folio,c.name,AmorRules.centavos(c.amount)]);
+    const rows=commissionRows().filter(c=>c.paid&&c.paidAt).map(c=>{
+      const group=c.paidGroup??c.group;
+      if(c.paidGroup&&c.paidGroup!==c.group){
+        const key=paymentKey(c,group);
+        represented.set(key,(represented.get(key)||0)+1);
+      }
+      return paidRow(c,group,groupIndex.has(c.group)?groupCaption(groupIndex.get(c.group)):c.groupName,c.tipo);
+    });
+    for(const c of ledger.overdue){
+      if(!c.paidAt)continue;
+      const key=paymentKey(c,c.group);
+      // Payments for prior cuts are also entered in the paying cut as an overdue expense.
+      if(c.date===c.paidAt&&represented.get(key)){
+        represented.set(key,represented.get(key)-1);
+        continue;
+      }
+      rows.push(paidRow(c,c.group,'',['Comisión atrasada',c.month].filter(Boolean).join(' · ')));
+    }
+    return rows;
+  }
   if(kind==='operaciones')return [
     ...ledger.differences.map(d=>row(d,[...reference(d),d.tipo,d.amount,d.paid,d.difference,d.notes])),
     ...ledger.recoveries.map(r=>row(r,[...reference(r),'Recuperación',r.amount,'','',[r.tipo,r.month,r.originGroup].filter(Boolean).join(' · ')])),
@@ -51,30 +84,39 @@ function selectReports(){
   return reportRows(r.kind).filter(row=>(!r.group||String(row.group)===r.group)
     &&(!r.advisor||row.advisor===r.advisor)&&(!r.from||row.date>=r.from)&&(!r.to||row.date<=r.to)
     &&(!r.status||row.state===r.status)&&(!r.query||normalize(row.cells.join(' ')).includes(normalize(r.query))))
-    .sort((a,b)=>b.date.localeCompare(a.date));
+    .sort((a,b)=>b.date.localeCompare(a.date)||(r.kind==='pagadas'?Date.parse(b.paidAt)-Date.parse(a.paidAt):0));
 }
 function reportsTable(rows){
   const cols=reportColumns[reportState.kind];
-  const emphasized={cobros:['Acumulado','Saldo'],cierres:['Importe del corte','Diferencia']}[reportState.kind]||[];
+  const emphasized={cobros:['Acumulado','Saldo'],cierres:['Importe del corte','Diferencia'],pagadas:['Comisión pagada']}[reportState.kind]||[];
+  const cell=(value,column)=>{
+    if(column==='Estado'&&value==='Liquidado')return '<span class="pill liquidado">Liquidado</span>';
+    if(typeof value!=='number')return esc(value??'');
+    return emphasized.includes(column)?`<strong class="inline-total money">${mxn(value)}</strong>`:mxn(value);
+  };
   return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.slice(0,100).map(row=>`<tr>${row.cells.map((c,i)=>`<td>${typeof c==='number'?(emphasized.includes(cols[i])?`<strong class="inline-total money">${mxn(c)}</strong>`:mxn(c)):esc(c??'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <tbody>${rows.slice(0,100).map(row=>`<tr>${row.cells.map((c,i)=>`<td>${cell(c,cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${rows.length?'':'<p class="empty">No hay movimientos con estos filtros.</p>'}`;
 }
 function detailedReportsView(){
   const r=reportState,rows=selectReports();
+  const paymentsReport=r.kind==='pagadas';
+  const paidTotal=paymentsReport?rows.reduce((sum,row)=>sum+AmorRules.centavos(row.cells.at(-1)),0)/100:0;
   const options=(list,value)=>list.map(([id,text])=>`<option value="${esc(id)}" ${value===String(id)?'selected':''}>${esc(text)}</option>`).join('');
   return head('Reportes','Consulta movimientos por grupo, asesor, fecha, cliente o folio.')
     +`<section class="panel report-card"><form id="report-filters"><div class="form-grid">
       <label>Reporte<select name="kind">${options(Object.entries(reportTitles),r.kind)}</select></label>
-      <label>Grupo<select name="group"><option value="">Todos</option>${options(ledger.groups.map(g=>[g.id,groupCaption(g)]),r.group)}</select></label>
-      <label>Asesor<select name="advisor"><option value="">Todos</option>${options(ledger.advisors.map(a=>[a.id,a.name]),r.advisor)}</select></label>
-      <label>Estado<select name="status"><option value="">Todos</option>${options(reportStatus(r.kind).map(s=>[s,s]),r.status)}</select></label>
-      <label>Desde<input name="from" type="date" value="${esc(r.from)}"></label><label>Hasta<input name="to" type="date" value="${esc(r.to)}"></label>
+      <label>${paymentsReport?'Corte que pagó':'Grupo'}<select name="group"><option value="">Todos</option>${options(ledger.groups.map(g=>[g.id,groupCaption(g)]),r.group)}</select></label>
+      <label>Asesor<select name="advisor"><option value="">Todos</option>${options(ledger.advisors.map(a=>[a.id,advisorCaption(a)]),r.advisor)}</select></label>
+      ${paymentsReport?'':`<label>Estado<select name="status"><option value="">Todos</option>${options(reportStatus(r.kind).map(s=>[s,s]),r.status)}</select></label>`}
+      <label>${paymentsReport?'Pago desde':'Desde'}<input name="from" type="date" value="${esc(r.from)}"></label>
+      <label>${paymentsReport?'Pago hasta':'Hasta'}<input name="to" type="date" value="${esc(r.to)}"></label>
       <label>Cliente o folio<input name="query" maxlength="200" value="${esc(r.query)}"></label></div>
       <div class="dialog-actions"><button class="button secondary" type="submit">Aplicar filtros</button>
       <button class="button primary" type="button" data-report-export ${rows.length?'':'disabled'}>Descargar CSV</button></div></form>
       <p>${rows.length>100?`Primeros 100 de ${rows.length} movimientos. El CSV contiene todos.`:`${rows.length} movimientos.`}</p>
-      ${reportsTable(rows)}</section>`;
+      ${reportsTable(rows)}
+      ${paymentsReport?`<div class="summary-strip">${summaryTotal('Total pagado mostrado',paidTotal,true)}</div>`:''}</section>`;
 }
 function exportDetailedCut(id){
   const group=ledger.groups.find(g=>g.id===id);
@@ -95,6 +137,7 @@ document.addEventListener('change',event=>{
   if(event.target.form?.id==='report-filters'&&event.target.name==='kind'){
     const data=Object.fromEntries(new FormData(event.target.form));
     if(!Object.hasOwn(reportTitles,data.kind))return;
+    if(location.hash==='#comisiones-pagadas'&&data.kind!=='pagadas')history.replaceState(null,'','#reportes');
     Object.assign(reportState,data,{status:''});render();
   }
 });
@@ -108,5 +151,6 @@ document.addEventListener('submit',event=>{
 });
 document.addEventListener('click',event=>{
   if(!event.target.closest('[data-report-export]'))return;
-  csv('SICAR_'+reportState.kind+'.csv',[reportColumns[reportState.kind],...selectReports().map(row=>row.cells)]);
+  const filename=reportState.kind==='pagadas'?'SICAR_comisiones_pagadas.csv':`SICAR_${reportState.kind}.csv`;
+  csv(filename,[reportColumns[reportState.kind],...selectReports().map(row=>row.cells)]);
 });

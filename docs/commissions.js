@@ -132,7 +132,8 @@ function fullCommissionsView(){
    <td><input type="checkbox" data-commission-rate="${esc(c.id)}" aria-label="Comisión al 20% del folio ${esc(c.folio)}" ${commissionAllows20(c)&&(commissionRateChanges.get(c.id)??c.percent===20)?'checked':''} ${disabled||!commissionAllows20(c)?'disabled':''}></td>
    <td>${esc(c.groupName)}</td><td>${esc(c.folio)}</td><td>${esc(c.name)}</td><td>${esc(c.tipo)}</td>
    <td class="money">${mxn(commissionDisplayAmount(c))}</td><td>${esc(commissionDisplayDate(c.date))}</td></tr>`));
- const actions=`<button class="button secondary" data-commission-action="history">Ver pagadas</button>`;
+ const actions=`<button class="button secondary" data-commission-action="history">Ver pagadas</button>
+  <a class="button secondary" href="#comisiones-pagadas">Reporte por fecha de pago</a>`;
  return head('Gestión de Comisiones','',actions)+commissionFilterForm(filters,false,group)
   +(!group?operatorWorkspace()?workPrompt:`<p class="empty"><a class="text-link" href="#grupos">Seleccionar grupo de trabajo</a></p>`:'')
   +`<section class="panel"><div class="panel-head commission-table-head"><h2>Marque las comisiones que desea pagar</h2>

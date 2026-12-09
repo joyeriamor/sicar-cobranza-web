@@ -93,3 +93,11 @@ footer{align-items:center}
 .route-total{font-size:14px;font-weight:750;color:var(--ink)}
 .route-card .route-summary strong.money{font-size:20px;color:var(--ink)}
 @media(max-width:560px){.summary-strip>.summary-total{flex-basis:135px}}
+
+.pill.liquidado,select:has(option[value="Liquidado"]:checked){
+ background:#d6f4e1;color:#14532d;border:1px solid #70b98b;font-weight:750
+}
+.pill.liquidado{padding:5px 10px;font-size:12px}
+[data-theme="oscuro"] .pill.liquidado,[data-theme="oscuro"] select:has(option[value="Liquidado"]:checked){
+ background:#143c2a;color:#baf2cc;border-color:#51996e
+}

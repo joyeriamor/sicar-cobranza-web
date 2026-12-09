@@ -20,7 +20,7 @@
       expensesByClose.get(expense.id_arqueo).push({concept:expense.concepto,monto:expense.monto});
     }
     return AmorWorkflow.normalize({
-      groups, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre})),
+      groups, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre,routeNumber:a.numero_ruta})),
       sales:rows.sales.map(v => {
         const c = collectionBySale.get(v.id);
         const route = c ? groups.findIndex(g => g.id === c.id_grupo)

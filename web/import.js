@@ -217,33 +217,46 @@
 let importPreview=null;
 let importSession=0;
 function clearImportPreview(){importPreview=null;importSession++;}
+function importAdvisor(form){
+  const id=Number(new FormData(form).get('group'));
+  const group=ledger.groups.find(g=>g.id===id&&g.open);
+  return ledger.advisors.find(a=>a.id===group?.advisor);
+}
+function describeImportAdvisor(form){
+  const advisor=importAdvisor(form);
+  form.querySelector('#import-advisor').textContent=advisor?'Asesor: '+advisorCaption(advisor)+(advisor.routeNumber?'':' · Ruta sin asignar'):'';
+}
 function importView(){
   if(operatorWorkspace()&&!workGroup())return head('Importar ventas','Selecciona un archivo de SICAR.')+workPrompt;
   if(!ledger.groups.some(g=>g.open))return head('Importar ventas','Selecciona un archivo de SICAR.')+'<p class="empty">Necesitas un grupo abierto para importar ventas.</p>';
+  const group=workGroup()||ledger.groups.find(g=>g.open);
+  const advisor=ledger.advisors.find(a=>a.id===group?.advisor);
   return head('Importar ventas','Revisa el archivo antes de guardar las ventas. Se reconoce Excel .xlsx y PDF con texto.')
     +`<section class="panel report-card"><form id="sales-import"><div class="form-grid">${groupSelect()}
     <label>Archivo de ventas<input type="file" id="sales-file" accept=".xlsx,.pdf" required></label></div>
+    <p id="import-advisor" class="muted">${advisor?`Asesor: ${esc(advisorCaption(advisor))}${advisor.routeNumber?'':' · Ruta sin asignar'}`:''}</p>
     <p id="import-status" role="status"></p><div id="import-preview"></div><div class="dialog-actions">
     <button class="button secondary" type="button" data-import-preview>Revisar archivo</button>
     <button class="button primary" type="submit" id="import-save" disabled>Guardar importación</button></div></form></section>`;
 }
 
-function showImportPreview(result){
-  const known = new Map(sales.map(s=>[s.date+'|'+s.folio,s]));
-  const rows = result.rows.filter(row=>{
-    const prior=known.get(row.date+'|'+row.folio);
-    return !prior||(row.cancellation&&!prior.cancelledOn);
+function showImportPreview(result,advisor){
+  const known = new Map(sales.filter(s=>s.advisor===advisor.id).map(s=>[s.date+'|'+s.folio,s]));
+  const rows = result.rows.flatMap(row=>{
+    const folio=AmorWorkflow.importFolio(row.folio,advisor.name);
+    const prior=known.get(row.date+'|'+row.folio)||known.get(row.date+'|'+folio);
+    return !prior||(row.cancellation&&!prior.cancelledOn)?[{row,folio:prior?.folio||folio}]:[];
   });
   const existing = result.rows.length-rows.length;
   const {negative=0,zero=0} = result.omittedTotals??{};
-  const cancelled = rows.filter(row=>row.cancellation);
-  const visible = [...cancelled,...rows.filter(row=>!row.cancellation)].slice(0,30);
-  importPreview=rows;
+  const cancelled = rows.filter(({row})=>row.cancellation);
+  const visible = [...cancelled,...rows.filter(({row})=>!row.cancellation)].slice(0,30);
+  importPreview=rows.map(({row})=>row);
   document.getElementById('import-preview').innerHTML=`<p>${rows.length} listas para guardar · ${existing} duplicadas conocidas · ${result.issues.length} por revisar</p>
     ${cancelled.length?`<p><span class="pill cancelled">${cancelled.length} con estado Cancelado</span> Estos folios quedan bloqueados para cobranza.</p>`:''}
     ${negative||zero?`<p class="muted">Tickets omitidos por su total (${[negative&&`${negative} con total negativo`,zero&&`${zero} con total en cero`].filter(Boolean).join(' y ')}). Solo se guardan ventas con un total mayor a cero.</p>`:''}
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Cliente</th><th>Total</th><th>Estado</th></tr></thead>
-    <tbody>${visible.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.folio)}</td><td>${esc(r.name)}</td><td>${mxn(r.amount)}</td><td>${r.cancellation?'<span class="pill cancelled">Cancelado</span>':'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
+    <tbody>${visible.map(({row,folio})=>`<tr><td>${esc(row.date)}</td><td>${esc(folio)}</td><td>${esc(row.name)}</td><td>${mxn(row.amount)}</td><td>${row.cancellation?'<span class="pill cancelled">Cancelado</span>':'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
     ${rows.length>30?'<p>Se muestran las primeras 30 ventas.</p>':''}
     ${result.issues.length?`<details><summary>Ver renglones omitidos</summary><ul>${result.issues.slice(0,100).map(i=>`<li>${esc(i.row)} · ${esc(i.message)}</li>`).join('')}</ul>${result.issues.length>100?'<p>Se muestran los primeros 100 avisos.</p>':''}</details>`:''}`;
   document.getElementById('import-save').disabled=!rows.length;
@@ -251,7 +264,9 @@ function showImportPreview(result){
 
 if(typeof document!=='undefined'){
 document.addEventListener('change',event=>{
-  if(event.target.id!=='sales-file')return;
+  const {form}=event.target;
+  if(form?.id!=='sales-import'||(event.target.id!=='sales-file'&&event.target.name!=='group'))return;
+  describeImportAdvisor(form);
   clearImportPreview();
   document.getElementById('import-save').disabled=true;
   document.getElementById('import-preview').innerHTML='';
@@ -267,9 +282,11 @@ document.addEventListener('click',async event=>{
   document.getElementById('import-save').disabled=true;
   status.textContent='Leyendo archivo…';
   try{
+    const advisor=importAdvisor(button.form);
+    if(!advisor)throw new Error('Selecciona un grupo con asesor para importar ventas.');
     const result=await AmorImport.read(file);
     if(current!==importSession||!status.isConnected)return;
-    showImportPreview(result);
+    showImportPreview(result,advisor);
     status.textContent=result.rows.length?'Revisa las ventas antes de guardar.':'No se detectaron ventas válidas.';
   }catch(error){if(current===importSession)status.textContent=error.message;}
   finally{button.disabled=false;}

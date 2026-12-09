@@ -35,7 +35,7 @@ function renderWorkspace(){
  bar.hidden=!operatorWorkspace()||!workSelectionComplete;
  if(bar.hidden){bar.innerHTML='';return;}
  const advisor=ledger.advisors.find(a=>a.id===workAdvisorId);
- bar.innerHTML=`<span>${advisor?`<strong>${esc(advisor.name)}</strong> · `:''}${esc(workGroup()?.name||'Sin grupo activo')}</span>
+ bar.innerHTML=`<span>${advisor?`<strong>${esc(advisorCaption(advisor))}</strong> · `:''}${esc(workGroup()?.name||'Sin grupo activo')}</span>
   <button type="button" class="button secondary" data-open-work>Cambiar asesor o grupo</button>`;
 }
 
@@ -64,9 +64,9 @@ function renderWorkspaceStep(form,step,advisorId){
   :'<button type="button" class="button secondary" data-work-action="cancel">Cancelar</button>';
  const fieldset=step==='advisor'
   ?(ledger.advisors.length?`<label>Asesor<select name="advisor" required><option value="">Selecciona un asesor</option>
-    ${ledger.advisors.map(a=>`<option value="${esc(a.id)}" ${a.id===advisorId?'selected':''}>${esc(a.name)}</option>`).join('')}
+    ${ledger.advisors.map(a=>`<option value="${esc(a.id)}" ${a.id===advisorId?'selected':''}>${esc(advisorCaption(a))}</option>`).join('')}
     </select></label>`:'<p>No hay asesores disponibles para tu cuenta.</p>')
-  :`<p class="muted">Asesor de trabajo <strong>${esc(advisor?.name||'')}</strong></p>`+
+  :`<p class="muted">Asesor de trabajo <strong>${esc(advisorCaption(advisor))}</strong></p>`+
    (step==='create'?field('name','Nombre del grupo','text','','maxlength="100"'):
     groups.length?`<label>Grupo abierto<select name="group" required><option value="">Selecciona un grupo</option>
       ${groups.map(g=>`<option value="${g.id}" ${g.id===activeGroupId?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>`:
@@ -115,6 +115,9 @@ function groupDate(date){
 function groupCaption(group){
  return group.open?group.name:`${group.name} · cierre ${groupDate(group.closedAt)} · #${group.id}`;
 }
+function advisorCaption(advisor){
+ return advisor?.routeNumber?`${advisor.name} · Ruta ${advisor.routeNumber}`:advisor?.name||'';
+}
 const groupChoices=(selected,openOnly=false)=>ledger.groups.filter(g=>!openOnly||g.open).map(g=>`<option value="${g.id}" ${Number(selected)===g.id?'selected':''}>${esc(groupCaption(g))}</option>`).join('');
 function field(name,label,type='text',value='',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra} required></label>`;}
 function groupSelect(selected=activeGroupId){
@@ -139,8 +142,19 @@ function groupsView(){
  const canCreateAdvisor=!window.AmorRemote?.live||window.AmorRemote.admin;
  const active=ledger.groups.find(g=>g.id===activeGroupId&&g.open);
  const hasOpenGroup=ledger.groups.some(g=>g.open);
- const advisors=ledger.advisors.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
- const advisorForm=canCreateAdvisor?formBox('advisor.create','Nuevo asesor',field('name','Nombre')):'';
+ const advisors=ledger.advisors.map(a=>`<option value="${esc(a.id)}">${esc(advisorCaption(a))}</option>`).join('');
+ const routeInput='inputmode="numeric" pattern="[0-9]{1,12}" maxlength="12"';
+ const advisorForm=canCreateAdvisor?formBox('advisor.create','Nuevo asesor',
+  field('name','Nombre','text','','maxlength="100"')+field('routeNumber','Número de ruta','text','',routeInput)):'';
+ const advisorRoutes=canCreateAdvisor&&ledger.advisors.length?`<section class="panel">
+  <div class="panel-head"><h2>Asesores y rutas</h2></div><div class="table-scroll"><table>
+  <thead><tr><th>Asesor</th><th>Número de ruta</th></tr></thead><tbody>
+  ${ledger.advisors.map(a=>`<tr><td>${esc(a.name)}</td><td><form data-command="advisor.route" class="inline-form">
+    <input type="hidden" name="advisor" value="${esc(a.id)}">
+    <input name="routeNumber" aria-label="Número de ruta de ${esc(a.name)}" value="${esc(a.routeNumber??'')}"
+      ${routeInput} placeholder="Sin asignar" required>
+    <button class="button secondary" type="submit">Guardar</button><p class="management-error" role="alert"></p>
+  </form></td></tr>`).join('')}</tbody></table></div></section>`:'';
  const groupForm=operatorWorkspace()?'':formBox('group.create','Nuevo grupo',
   field('name','Nombre del grupo','text','','maxlength="100"')
   +`<label>Asesor para un grupo nuevo<select name="advisor"><option value="">Selecciona un asesor</option>${advisors}</select></label>`);
@@ -151,7 +165,7 @@ function groupsView(){
   </form></section>`:'';
  const ordered=[...ledger.groups].sort((a,b)=>Number(b.open)-Number(a.open)||String(b.closedAt||'').localeCompare(String(a.closedAt||''))||b.id-a.id);
  const entries=ordered.map(g=>`<tr><td>${esc(g.name)}</td>
-  <td>${esc(ledger.advisors.find(a=>a.id===g.advisor)?.name||'')}</td>
+  <td>${esc(advisorCaption(ledger.advisors.find(a=>a.id===g.advisor)))}</td>
   <td><span class="pill ${g.open?'green':'gray'}">${g.open?'Abierto':'Cerrado'}</span></td>
   <td>${esc(groupDate(g.date))}</td><td>${esc(groupDate(g.closedAt))}</td>
   <td>${g.open?`<form data-command="group.rename" class="inline-form">
@@ -159,7 +173,7 @@ function groupsView(){
     <button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td>
   <td><button class="table-action" data-cut="${g.id}">Ver corte ↗</button></td></tr>`).join('');
  return head('Grupos y asesores','Usa un grupo abierto o crea un corte nuevo. Los cortes cerrados conservan su historial.')
-  +selector+(advisorForm||groupForm?`<div class="report-grid">${advisorForm}${groupForm}</div>`:'')
+  +selector+(advisorForm||groupForm?`<div class="report-grid">${advisorForm}${groupForm}</div>`:'')+advisorRoutes
   +`<section class="panel"><div class="panel-head"><h2>Cortes registrados</h2><span>${ledger.groups.length} grupos</span></div>
     <div class="table-scroll"><table><thead><tr><th>GRUPO</th><th>ASESOR</th><th>ESTADO</th><th>APERTURA</th><th>FECHA DE CIERRE</th><th>RENOMBRAR</th><th>CONSULTAR</th></tr></thead>
     <tbody>${entries}</tbody></table></div></section>`;

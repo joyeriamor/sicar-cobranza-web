@@ -49,7 +49,7 @@ begin
     raise exception 'El folio perdió su identidad o su historial.';
   end if;
 
-  select id into otra_venta from public.ventas where folio='31647';
+  select id into strict otra_venta from public.ventas where folio='ASE31647';
   select c.version into version_cobro from public.cobranzas c where c.id_venta=venta;
   begin
     perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(

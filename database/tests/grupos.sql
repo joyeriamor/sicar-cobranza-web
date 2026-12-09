@@ -24,11 +24,22 @@ declare
   venta bigint;
   operacion uuid := gen_random_uuid();
   datos jsonb;
+  importacion jsonb;
   resultado jsonb;
 begin
   perform set_config('request.jwt.claim.sub',admin,true);
   asesor := (public.sicar_ejecutar(gen_random_uuid(),'advisor.create','{"name":"Asesor de prueba"}')->>'id')::bigint;
-  asesor_ajeno := (public.sicar_ejecutar(gen_random_uuid(),'advisor.create','{"name":"Otro asesor"}')->>'id')::bigint;
+  asesor_ajeno := (public.sicar_ejecutar(gen_random_uuid(),'advisor.create','{"name":"Otro asesor","routeNumber":"04"}')->>'id')::bigint;
+  if (select numero_ruta from public.asesores where id=asesor_ajeno) is distinct from '04' then
+    raise exception 'El alta no guardó el número de ruta.';
+  end if;
+  datos := jsonb_build_object('advisor',asesor,'routeNumber','007');
+  resultado := public.sicar_ejecutar(operacion,'advisor.route',datos);
+  if resultado is distinct from public.sicar_ejecutar(operacion,'advisor.route',datos)
+    or (select numero_ruta from public.asesores where id=asesor) is distinct from '007' then
+    raise exception 'El número de ruta no quedó ligado al asesor.';
+  end if;
+  operacion := gen_random_uuid();
   ajeno := (public.sicar_ejecutar(gen_random_uuid(),'group.create',jsonb_build_object('name','Grupo ajeno','advisor',asesor_ajeno))->>'id')::bigint;
   perform public.sicar_ejecutar(gen_random_uuid(),'sale.create',jsonb_build_object('group',ajeno,'name','Venta ajena','folio','AJENO','date','2026-12-08','amount',300));
 
@@ -37,6 +48,10 @@ begin
     or exists(select 1 from public.asesores where id=asesor_ajeno) then
     raise exception 'El catálogo de asesores no respeta las asignaciones.';
   end if;
+  begin
+    perform public.sicar_ejecutar(gen_random_uuid(),'advisor.route',jsonb_build_object('advisor',asesor,'routeNumber','80'));
+    raise exception 'El operador pudo cambiar la ruta.';
+  exception when insufficient_privilege then null; end;
   begin
     perform public.sicar_ejecutar(gen_random_uuid(),'group.create',jsonb_build_object('name','Grupo ajeno','advisor',asesor));
     raise exception 'El operador adquirió acceso a un grupo ajeno.';
@@ -55,6 +70,19 @@ begin
   end if;
   if resultado is distinct from public.sicar_ejecutar(operacion,'group.create',datos) then
     raise exception 'Un reintento creó otro grupo.';
+  end if;
+  importacion := jsonb_build_object(
+    'group',diciembre,'rows',jsonb_build_array(
+      jsonb_build_object('folio','0031646','date','2026-12-08','name','Cliente de importación','amount',300)));
+  resultado := public.sicar_ejecutar(gen_random_uuid(),'sale.import',importacion);
+  if (resultado->>'insertadas')::int<>1 or not exists (
+    select 1 from public.ventas where folio='ASE0031646' and id_asesor=asesor
+  ) then
+    raise exception 'La importación directa no agregó el prefijo o perdió los ceros del folio.';
+  end if;
+  resultado := public.sicar_ejecutar(gen_random_uuid(),'sale.import',importacion);
+  if (resultado->>'duplicadas')::int<>1 then
+    raise exception 'Reimportar produjo un duplicado.';
   end if;
   resultado := public.sicar_ejecutar(gen_random_uuid(),'group.create',
     jsonb_build_object('name','  hUGO NANCHITAL  ','advisor',asesor_ajeno));
