@@ -21,6 +21,7 @@ function resetReportWorkspace(){
 }
 const reportDate=value=>!value?'':/^\d{4}-\d{2}-\d{2}$/.test(value)?value:
   new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'});
+const reportDay=value=>reportDate(value).split('-').reverse().join('/');
 const reportMoment=value=>value?new Date(value).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}):'';
 function reportMonth(now=new Date()){
   const to=reportDate(now);
@@ -34,7 +35,6 @@ function generalReportRows(groupIndex,advisorIndex){
   const operations=new Map(ledger.operations.map(o=>[o.sale,o]));
   const currentAbsences=new Set(ledger.absences.filter(a=>groupIndex.get(a.group)?.open&&
     (!operations.has(a.sale)||operations.get(a.sale).group===a.group)).map(a=>a.sale));
-  const day=value=>reportDate(value).split('-').reverse().join('/');
   return sales.map(s=>{
     const operation=operations.get(s.id),group=groupIndex.get(operation?.group);
     const cut=group?.open===false?'cerrado':'pendiente';
@@ -43,8 +43,8 @@ function generalReportRows(groupIndex,advisorIndex){
     const amount=AmorRules.informativos.includes(operation?.tipo)?0:applied,balance=s.cancelledOn?0:operation?.saldo??s.amount;
     const state=s.cancelledOn?'Cancelado':balance===0?'Liquidado':currentAbsences.has(s.id)?'No llegó':applied>0?'Con abonos':'Pendiente';
     return {group:group?.id,advisor:s.advisor||group?.advisor,date:reportDate(s.date),state,cut,amount,balance,
-      cells:[day(s.date),advisorIndex.get(s.advisor||group?.advisor)||'',group?groupCaption(group):'',cutLabel,
-        s.folio,s.name,operation?.tipo||'',s.amount,amount,balance,state,day(s.cancelledOn)]};
+      cells:[reportDay(s.date),advisorIndex.get(s.advisor||group?.advisor)||'',group?groupCaption(group):'',cutLabel,
+        s.folio,s.name,operation?.tipo||'',s.amount,amount,balance,state,reportDay(s.cancelledOn)]};
   });
 }
 
@@ -119,6 +119,15 @@ function totalPaidCommissions(rows){
   return rows.reduce((sum,row)=>sum+AmorRules.centavos(row.amount),0)/100;
 }
 
+function generalReportTotals(rows){
+  return rows.reduce((acc,row)=>{
+    acc.paid+=Math.round(Number(row.amount)*100);
+    acc.balance+=Math.round(Number(row.balance)*100);
+    acc.cancelled+=Number(row.state==='Cancelado');
+    return acc;
+  },{paid:0,balance:0,cancelled:0});
+}
+
 function selectReports(){
   const r=reportState;
   const advisor=operatorWorkspace()?workAdvisorId:r.advisor;
@@ -157,12 +166,7 @@ function detailedReportsView(){
   const options=(list,value)=>list.map(([id,text])=>`<option value="${esc(id)}" ${value===String(id)?'selected':''}>${esc(text)}</option>`).join('');
   const groups=ledger.groups.filter(g=>!operator||g.advisor===advisor.id);
   const unit=general?(rows.length===1?'folio':'folios'):(rows.length===1?'movimiento':'movimientos');
-  const totals=general&&rows.length?rows.reduce((acc,row)=>{
-    acc.paid+=Math.round(Number(row.amount)*100);
-    acc.balance+=Math.round(Number(row.balance)*100);
-    acc.cancelled+=Number(row.state==='Cancelado');
-    return acc;
-  },{paid:0,balance:0,cancelled:0}):null;
+  const totals=general&&rows.length?generalReportTotals(rows):null;
   return head('Reportes','Consulta movimientos por grupo, asesor, fecha, cliente o folio.')
     +`<section class="panel report-card"><form id="report-filters"><div class="form-grid">
       <label>Reporte<select name="kind">${options(Object.entries(reportTitles),r.kind)}</select></label>
@@ -175,7 +179,8 @@ function detailedReportsView(){
       <label>${paymentsReport?'Pago hasta':general?'Venta hasta':'Hasta'}<input name="to" type="date" value="${esc(r.to)}"></label>
       <label>Cliente o folio<input name="query" maxlength="200" value="${esc(r.query)}"></label></div>
       <div class="dialog-actions"><button class="button secondary" type="submit">Aplicar filtros</button>
-      <button class="button primary" type="button" data-report-export ${rows.length?'':'disabled'}>Descargar CSV</button></div></form>
+      <button class="button secondary" type="button" data-report-export="csv" ${rows.length?'':'disabled'}>Descargar CSV</button>
+      <button class="button primary" type="button" data-report-export="pdf" ${rows.length?'':'disabled'}>Descargar PDF</button></div></form>
       <p>${rows.length} ${unit}${totals?` · ${totals.cancelled} ${totals.cancelled===1?'cancelado':'cancelados'}`:''}</p>
       ${totals?`<div class="summary-strip">${summaryTotal('Total cobrado',totals.paid/100,true)}${summaryTotal('Saldo pendiente',totals.balance/100)}</div>`:''}
       ${reportsTable(visible)}
@@ -185,6 +190,107 @@ function detailedReportsView(){
         <button class="button secondary" data-report-page="${currentPage+1}" ${currentPage===pageCount?'disabled':''}>Siguiente</button></div>`:''}
       ${paymentsReport?`<div class="summary-strip">${summaryTotal('Total pagado mostrado',paidTotal,true)}</div>`:''}</section>`;
 }
+
+function reportPdfFilters(filters){
+  const advisor=ledger.advisors.find(a=>a.id===(operatorWorkspace()?workAdvisorId:filters.advisor));
+  const group=ledger.groups.find(g=>String(g.id)===filters.group);
+  const cut={pendiente:'Pendientes de corte',cerrado:'Cortes cerrados'}[filters.cut];
+  return [
+    advisor&&`Asesor: ${advisorCaption(advisor)}`,group&&`Grupo: ${groupCaption(group)}`,
+    cut&&`Corte: ${cut}`,filters.status&&`Estado: ${filters.status}`,
+    filters.from&&`Desde: ${reportDay(filters.from)}`,filters.to&&`Hasta: ${reportDay(filters.to)}`,
+    filters.query&&`Cliente o folio: ${filters.query}`
+  ].filter(Boolean).join('  |  ');
+}
+
+async function reportPdf(kind,rows,filters){
+  const PDF=await loadSicarPdf();
+  const title=reportTitles[kind];
+  const doc=new PDF({orientation:'landscape',unit:'pt',format:'a4',compress:true});
+  doc.setProperties({title:`SICAR Cobranza - ${title}`});
+  const pageWidth=doc.internal.pageSize.getWidth(),pageHeight=doc.internal.pageSize.getHeight();
+  const margin=25,tableWidth=pageWidth-2*margin,bottom=pageHeight-35;
+  const fontSize=8.5,lineHeight=10.5,padding=4;
+  const weights={Cliente:132,Grupo:88,'Grupo de origen':97,'Corte que pagó':100,Asesor:74,Fecha:78,
+    'Fecha de venta':59,'Fecha de pago':78,'Fecha de cancelación':65,'Folio / Referencia':73,
+    Observaciones:152,Detalle:126,Modalidad:76,Concepto:79,Estado:66,Ganancia:69,Acumulado:76};
+  const headers=reportColumns[kind];
+  const rawWidths=headers.map(label=>weights[label]??57);
+  const totalWidth=rawWidths.reduce((sum,width)=>sum+width,0);
+  let x=margin,y=margin,bodyStart=margin;
+  const columns=headers.map((label,i)=>{
+    const width=rawWidths[i]*tableWidth/totalWidth;
+    const column={label,x,width};
+    x+=width;
+    return column;
+  });
+  function drawRow(cells,start,end,fill,textColor){
+    const height=(end-start)*lineHeight+2*padding;
+    doc.setFillColor(fill);
+    doc.rect(margin,y,tableWidth,height,'F');
+    doc.setTextColor(textColor);
+    cells.forEach(({lines,numeric},i)=>{
+      const part=lines.slice(start,end);
+      if(!part.length)return;
+      const column=columns[i];
+      const size=numeric?Math.min(fontSize,fontSize*(column.width-2*padding)/Math.max(1,doc.getTextWidth(part[0]))):fontSize;
+      doc.setFontSize(size);
+      part.forEach((line,n)=>doc.text(line,column.x+(numeric?column.width-padding:padding),y+padding+fontSize+n*lineHeight,
+        {align:numeric?'right':'left'}));
+      doc.setFontSize(fontSize);
+    });
+    y+=height;
+  }
+  function header(first){
+    y=margin;
+    doc.setFont('helvetica','bold').setTextColor('#24466D').setFontSize(9);
+    doc.text('SICAR COBRANZA',margin,y+9);
+    doc.setFontSize(19);
+    doc.text(title,margin,y+34);
+    y+=46;
+    if(first){
+      doc.setFont('helvetica','normal').setTextColor('#34465B').setFontSize(9);
+      const totals=kind==='general'?generalReportTotals(rows):null;
+      const summary=[`${rows.length} registros`,totals&&`Cancelados: ${totals.cancelled}  |  Cobrado: ${mxn(totals.paid/100)}  |  Saldo pendiente: ${mxn(totals.balance/100)}`,
+        kind==='pagadas'&&`Total pagado: ${mxn(totalPaidCommissions(rows))}`].filter(Boolean).join('  |  ');
+      for(const text of [filters,summary].filter(Boolean)){
+        const lines=doc.splitTextToSize(text,tableWidth);
+        lines.forEach(line=>{doc.text(line,margin,y+9);y+=13;});
+      }
+      y+=6;
+    }
+    doc.setFont('helvetica','bold').setFontSize(fontSize);
+    const cells=columns.map(col=>({lines:doc.splitTextToSize(col.label,col.width-2*padding)}));
+    drawRow(cells,0,Math.max(...cells.map(cell=>cell.lines.length)),'#24466D','#FFFFFF');
+    doc.setFont('helvetica','normal');
+    bodyStart=y;
+  }
+  header(true);
+  rows.forEach((row,index)=>{
+    const cells=columns.map((column,i)=>{
+      const value=row.cells[i];
+      return typeof value==='number'?{lines:[mxn(value)],numeric:true}
+        :{lines:doc.splitTextToSize(String(value??''),column.width-2*padding)};
+    });
+    const count=Math.max(1,...cells.map(cell=>cell.lines.length));
+    const fill=index%2===0?'#F0F4F8':'#FFFFFF';
+    if(y>bodyStart&&y+count*lineHeight+2*padding>bottom){doc.addPage();header(false);}
+    for(let start=0;start<count;){
+      const end=Math.min(count,start+Math.floor((bottom-y-2*padding)/lineHeight));
+      drawRow(cells,start,end,fill,'#17283A');
+      start=end;
+      if(start<count){doc.addPage();header(false);}
+    }
+  });
+  const pages=doc.getNumberOfPages();
+  for(let page=1;page<=pages;page++){
+    doc.setPage(page);
+    doc.setFont('helvetica','normal').setTextColor('#34465B').setFontSize(8);
+    doc.text(`Página ${page} de ${pages}`,pageWidth-margin,pageHeight-19,{align:'right'});
+  }
+  return doc.output('blob');
+}
+
 document.addEventListener('change',event=>{
   if(event.target.form?.id==='report-filters'&&event.target.name==='kind'){
     const data=Object.fromEntries(new FormData(event.target.form));
@@ -201,14 +307,26 @@ document.addEventListener('submit',event=>{
   if(data.from&&data.to&&data.from>data.to){toast('La fecha Desde debe ser anterior o igual a Hasta.');return;}
   Object.assign(reportState,data,{page:1});render();
 });
-document.addEventListener('click',event=>{
+document.addEventListener('click',async event=>{
   const pager=event.target.closest('[data-report-page]');
   if(pager&&!pager.disabled){
     reportState.page=Math.max(1,Number(pager.dataset.reportPage));
     render();
     return;
   }
-  if(!event.target.closest('[data-report-export]'))return;
-  const filename=reportState.kind==='pagadas'?'SICAR_comisiones_pagadas.csv':`SICAR_${reportState.kind}.csv`;
-  csv(filename,[reportColumns[reportState.kind],...selectReports().map(row=>row.cells)]);
+  const button=event.target.closest('[data-report-export]');
+  if(!button||button.disabled)return;
+  const kind=reportState.kind,rows=selectReports();
+  if(!rows.length)return;
+  const filename=kind==='pagadas'?'SICAR_comisiones_pagadas':`SICAR_${kind}`;
+  if(button.dataset.reportExport==='csv'){
+    csv(filename+'.csv',[reportColumns[kind],...rows.map(row=>row.cells)]);
+    return;
+  }
+  button.disabled=true;
+  try{
+    downloadSicarFile(await reportPdf(kind,rows,reportPdfFilters(reportState)),filename+'.pdf');
+    toast('Reporte PDF descargado.');
+  }catch(error){toast(error.message);}
+  finally{button.disabled=false;}
 });

@@ -149,10 +149,10 @@ async function cutExcel(rows){
  return new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 
-let cutPdfLibrary;
-function loadCutPdf(){
+let pdfLibrary;
+function loadSicarPdf(){
  if(window.jspdf?.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
- cutPdfLibrary??=new Promise((resolve,reject)=>{
+ pdfLibrary??=new Promise((resolve,reject)=>{
   const script=document.createElement('script');
   script.src='https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js';
   script.integrity='sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3';
@@ -160,12 +160,12 @@ function loadCutPdf(){
   script.onload=()=>window.jspdf?.jsPDF?resolve(window.jspdf.jsPDF):reject(new Error('No se pudo iniciar la exportación a PDF.'));
   script.onerror=()=>reject(new Error('No se pudo cargar la exportación a PDF.'));
   document.head.append(script);
- }).catch(error=>{cutPdfLibrary=undefined;throw error;});
- return cutPdfLibrary;
+ }).catch(error=>{pdfLibrary=undefined;throw error;});
+ return pdfLibrary;
 }
 
 async function cutPdf(rows){
- const PDF=await loadCutPdf();
+ const PDF=await loadSicarPdf();
  const doc=new PDF({orientation:'landscape',unit:'pt',format:'a4',compress:true});
  const visible=cutColumns.filter(([, ,hidden])=>!hidden);
  const marginX=.7*72,marginY=.75*72;
@@ -213,15 +213,19 @@ async function cutPdf(rows){
  return doc.output('blob');
 }
 
+function downloadSicarFile(blob,filename){
+ const link=document.createElement('a'),url=URL.createObjectURL(blob);
+ link.href=url;
+ link.download=filename;
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 async function exportCutFile(id,format){
  const group=ledger.groups.find(g=>g.id===id);
  if(!group||!ledger.closings.some(c=>c.group===id))throw new Error('El reporte estará disponible al cerrar el corte.');
  const rows=buildCutExport(group);
  const blob=format==='pdf'?await cutPdf(rows):await cutExcel(rows);
- const link=document.createElement('a'),url=URL.createObjectURL(blob);
- link.href=url;
- link.download=`Corte_${group.name.replace(/[^\p{L}\p{N} -]+/gu,'_').trim()}_${group.id}.${format}`;
- document.body.append(link);link.click();link.remove();
- setTimeout(()=>URL.revokeObjectURL(url),1000);
+ downloadSicarFile(blob,`Corte_${group.name.replace(/[^\p{L}\p{N} -]+/gu,'_').trim()}_${group.id}.${format}`);
  toast('Corte descargado.');
 }

@@ -241,8 +241,28 @@ test('Los reportes y su CSV fijan el asesor de trabajo para el operador',()=>{
  assert.match(a.node('main').innerHTML,/Asesor de trabajo.*value="Andrea" readonly/);
  assert.doesNotMatch(a.node('main').innerHTML,/name="advisor"|V-01043/);
  a.run("var reportCsv;csv=(name,rows)=>reportCsv=rows");
- a.handlers.click.forEach(handler=>handler({target:{closest:s=>s==='[data-report-export]'?{}:null}}));
+ a.handlers.click.forEach(handler=>handler({target:{closest:s=>s==='[data-report-export]'?{dataset:{reportExport:'csv'}}:null}}));
  assert.equal(a.run("reportCsv.slice(1).map(row=>row[4]).join()"),'V-01042');
+});
+test('Descargar PDF incluye todos los registros filtrados y respeta el asesor del operador',async()=>{
+ const a=start();
+ a.run(`window.AmorRemote={live:true,admin:false};page='reportes';workAdvisorId='demo-advisor';
+  Object.assign(sales[0],{advisor:'otro',date:'2026-11-15'});
+  sales.push(...Array.from({length:121},(_,i)=>({id:100+i,advisor:'demo-advisor',folio:'PDF-'+i,date:'2026-11-15',amount:20})));
+  Object.assign(reportState,{from:'2026-11-01',to:'2026-11-30',page:2});
+  var pdfRequest,download;
+  reportPdf=async(kind,rows,filters)=>{pdfRequest={kind,rows,filters};return 'pdf';};
+  downloadSicarFile=(blob,filename)=>download={blob,filename};
+  render();`);
+ assert.match(a.node('main').innerHTML,/data-report-export="pdf"[^>]*>Descargar PDF/);
+ assert.match(a.node('main').innerHTML,/101 a 121 de 121/);
+ const button={dataset:{reportExport:'pdf'}};
+ await Promise.all(a.handlers.click.map(handler=>handler({target:{closest:s=>s==='[data-report-export]'?button:null}})));
+ assert.equal(a.run('download.filename'),'SICAR_general.pdf');
+ assert.equal(a.run('pdfRequest.kind'),'general');
+ assert.equal(a.run('pdfRequest.rows.length'),121);
+ assert.equal(a.run("pdfRequest.rows.every(r=>r.advisor==='demo-advisor')"),true);
+ assert.match(a.run('pdfRequest.filters'),/Asesor: Asesor de demostración.*Desde: 01\/11\/2026.*Hasta: 30\/11\/2026/);
 });
 test('Pendiente aparece resaltado en Cobranza y en el reporte de comisiones',()=>{
  const a=start();
