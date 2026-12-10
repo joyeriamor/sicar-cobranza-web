@@ -141,13 +141,14 @@ function selectReports(){
 function reportsTable(rows){
   const cols=reportColumns[reportState.kind];
   const emphasized={general:['Cobrado','Saldo'],cobros:['Acumulado','Saldo'],cierres:['Importe del corte','Diferencia'],pagadas:['Comisión pagada']}[reportState.kind]||[];
+  const wrapColumns=['Cliente','Grupo','Corte que pagó','Grupo de origen','Observaciones','Detalle'];
   const cell=(value,column)=>{
     if(column==='Estado'&&['Liquidado','Pendiente','Cancelado','No llegó','Con abonos'].includes(value))return stateBadge(value);
     if(typeof value!=='number')return esc(value??'');
     return emphasized.includes(column)?`<strong class="inline-total money">${mxn(value)}</strong>`:mxn(value);
   };
-  return `<div class="table-scroll"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map(row=>`<tr>${row.cells.map((c,i)=>`<td>${cell(c,cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  return `<div class="table-scroll"><table class="report-table"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row=>`<tr>${row.cells.map((c,i)=>`<td${wrapColumns.includes(cols[i])?' class="report-wrap"':''}>${cell(c,cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${rows.length?'':'<p class="empty">No hay movimientos con estos filtros.</p>'}`;
 }
 function detailedReportsView(){
@@ -210,10 +211,10 @@ async function reportPdf(kind,rows,filters){
   doc.setProperties({title:`SICAR Cobranza - ${title}`});
   const pageWidth=doc.internal.pageSize.getWidth(),pageHeight=doc.internal.pageSize.getHeight();
   const margin=25,tableWidth=pageWidth-2*margin,bottom=pageHeight-35;
-  const fontSize=8.5,lineHeight=10.5,padding=4;
+  const fontSize=9,lineHeight=11.5,padding=4;
   const weights={Cliente:132,Grupo:88,'Grupo de origen':97,'Corte que pagó':100,Asesor:74,Fecha:78,
     'Fecha de venta':59,'Fecha de pago':78,'Fecha de cancelación':65,'Folio / Referencia':73,
-    Observaciones:152,Detalle:126,Modalidad:76,Concepto:79,Estado:66,Ganancia:69,Acumulado:76};
+    Observaciones:152,Detalle:126,Modalidad:76,Concepto:79,Estado:66,Ganancia:72,Acumulado:78};
   const headers=reportColumns[kind];
   const rawWidths=headers.map(label=>weights[label]??57);
   const totalWidth=rawWidths.reduce((sum,width)=>sum+width,0);
@@ -243,13 +244,13 @@ async function reportPdf(kind,rows,filters){
   }
   function header(first){
     y=margin;
-    doc.setFont('helvetica','bold').setTextColor('#24466D').setFontSize(9);
+    doc.setFont('helvetica','bold').setTextColor('#24466D').setFontSize(9.5);
     doc.text('SICAR COBRANZA',margin,y+9);
-    doc.setFontSize(19);
+    doc.setFontSize(20);
     doc.text(title,margin,y+34);
     y+=46;
     if(first){
-      doc.setFont('helvetica','normal').setTextColor('#34465B').setFontSize(9);
+      doc.setFont('helvetica','normal').setTextColor('#34465B').setFontSize(9.5);
       const totals=kind==='general'?generalReportTotals(rows):null;
       const summary=[`${rows.length} registros`,totals&&`Cancelados: ${totals.cancelled}  |  Cobrado: ${mxn(totals.paid/100)}  |  Saldo pendiente: ${mxn(totals.balance/100)}`,
         kind==='pagadas'&&`Total pagado: ${mxn(totalPaidCommissions(rows))}`].filter(Boolean).join('  |  ');
@@ -285,7 +286,7 @@ async function reportPdf(kind,rows,filters){
   const pages=doc.getNumberOfPages();
   for(let page=1;page<=pages;page++){
     doc.setPage(page);
-    doc.setFont('helvetica','normal').setTextColor('#34465B').setFontSize(8);
+    doc.setFont('helvetica','normal').setTextColor('#34465B').setFontSize(8.5);
     doc.text(`Página ${page} de ${pages}`,pageWidth-margin,pageHeight-19,{align:'right'});
   }
   return doc.output('blob');
