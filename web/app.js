@@ -201,13 +201,15 @@ function settings(){
   </div><p role="status" class="management-error"></p><div class="dialog-actions">
     <button type="submit" class="button primary">Cambiar mi contraseña</button>
   </div></form></section>`:'';
- const reset=liveMode()&&window.AmorRemote.admin?`<section class="panel report-card">
+ return head('Configuración',text,action)+account+(liveMode()&&window.AmorRemote.admin?resetOperationForm():'');
+}
+function resetOperationForm(){
+ return `<section class="panel report-card">
   <h2>Reiniciar datos de operación</h2>
   <p>Elimina de forma permanente los asesores con sus números de ruta, además de los folios, grupos, cobros, abonos, comisiones, arqueos y demás movimientos. Se conservan las cuentas de usuario.</p>
   <form id="reset-operation">${field('confirmation','Escribe BORRAR DATOS para confirmar','text','','autocomplete="off" maxlength="12" pattern="BORRAR DATOS"')}
    <p class="management-error" role="alert"></p><div class="dialog-actions"><button type="submit" class="button secondary danger-button">Borrar datos y asesores</button></div>
-  </form></section>`:'';
- return head('Configuración',text,action)+account+reset;
+  </form></section>`;
 }
 document.addEventListener('submit',async event=>{
  const form=event.target;

@@ -78,15 +78,18 @@ function reportRows(kind){
         origin,c.folio,c.name,concept,c.amount]};
     };
     const represented=new Map(),visibleIds=new Set();
+    const linkedPayments=new Map(ledger.overdue.filter(c=>c.linkedCommission&&c.paidAt).map(c=>[String(c.linkedCommission),c]));
     const paymentKey=(c,group)=>JSON.stringify([group,c.paidAt,c.folio,c.name,AmorRules.centavos(c.amount)]);
     const rows=commissionRows().filter(c=>c.paid&&c.paidAt).map(c=>{
       visibleIds.add(String(c.id));
       const group=c.paidGroup??c.group;
+      const receipt=linkedPayments.get(String(c.id));
+      const payment=receipt?{...c,folio:receipt.folio}:c;
       if(c.paidGroup&&c.paidGroup!==c.group){
-        const key=paymentKey(c,group);
+        const key=paymentKey(payment,group);
         represented.set(key,(represented.get(key)||0)+1);
       }
-      return paidRow(c,group,groupIndex.has(c.group)?groupCaption(groupIndex.get(c.group)):c.groupName,c.tipo);
+      return paidRow(payment,group,groupIndex.has(c.group)?groupCaption(groupIndex.get(c.group)):c.groupName,c.tipo);
     });
     for(const c of ledger.overdue){
       if(!c.paidAt)continue;

@@ -25,7 +25,7 @@
         const c = collectionBySale.get(v.id);
         const route=groups.findIndex(g=>g.id===c?.id_grupo);
         return {id:v.id,route,advisor:String(v.id_asesor),
-          date:v.fecha,folio:v.folio,name:v.cliente_nombre,amount:v.monto,cancelledOn:v.cancelada_el};
+          date:v.fecha,folio:v.folio,name:v.cliente_nombre,amount:v.monto,cancelledOn:v.cancelada_el,importGroup:v.id_grupo_importacion};
       }),
       absences:(rows.absences??[]).map(a=>({group:a.id_grupo,sale:a.id_venta,balance:a.saldo})),
       operations:rows.collections.map(c => {
@@ -41,7 +41,7 @@
       payments:rows.payments.map(p => ({id:p.id,sale:p.id_venta,group:p.id_grupo,amount:p.monto,
         date:p.fecha,method:p.forma_pago,notes:p.observaciones,correction:p.es_correccion,tipo:p.tipo_cobro})),
       commissions:rows.commissions.map(c => ({id:String(c.id),group:c.id_grupo,sale:collectionById.get(c.id_cobranza)?.id_venta,
-        name:c.cliente_nombre,folio:differenceById.get(c.id_diferencia)?.folio,difference:c.id_diferencia,
+        name:c.cliente_nombre,collection:c.id_cobranza,folio:differenceById.get(c.id_diferencia)?.folio,difference:c.id_diferencia,
         amount:c.monto,tipo:c.concepto,percent:c.porcentaje,paidGroup:c.id_grupo_pago,
         paid:c.pagada,selected:c.preseleccionada,paidAt:c.fecha_pago,date:c.fecha_generacion})),
       differences:rows.differences.map(d => ({id:String(d.id),group:d.id_grupo,date:d.fecha,folio:d.folio,
@@ -98,6 +98,7 @@
     client = connection;
     role = nextRole;
     display(next, resetFilters);
+    if(firstLiveLoad&&role==='admin'&&location.hash.split('?')[0]==='#usuarios')navigate();
     return true;
   }
 

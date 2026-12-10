@@ -149,13 +149,13 @@ function groupsView(){
   field('name','Nombre','text','','maxlength="100"')+field('routeNumber','Número de ruta','text','',routeInput)):'';
  const advisorRoutes=canManage&&ledger.advisors.length?`<section class="panel">
   <div class="panel-head"><h2>Asesores y rutas</h2></div><div class="table-scroll"><table>
-  <thead><tr><th>Asesor</th><th>Número de ruta</th></tr></thead><tbody>
+  <thead><tr><th>Asesor</th><th>Número de ruta</th>${window.AmorRemote?.admin?'<th>Acción</th>':''}</tr></thead><tbody>
   ${ledger.advisors.map(a=>`<tr><td>${esc(a.name)}</td><td><form data-command="advisor.route" class="inline-form">
     <input type="hidden" name="advisor" value="${esc(a.id)}">
     <input name="routeNumber" aria-label="Número de ruta de ${esc(a.name)}" value="${esc(a.routeNumber??'')}"
       ${routeInput} placeholder="Sin asignar" required>
     <button class="button secondary" type="submit">Guardar</button><p class="management-error" role="alert"></p>
-  </form></td></tr>`).join('')}</tbody></table></div></section>`:'';
+  </form></td>${window.AmorRemote?.admin?`<td><button class="table-action" data-admin-advisor-remove="${esc(a.id)}">Eliminar asesor</button></td>`:''}</tr>`).join('')}</tbody></table></div></section>`:'';
  const groupForm=operatorWorkspace()?'':formBox('group.create','Nuevo grupo',
   field('name','Nombre del grupo','text','','maxlength="100"')
   +`<label>Asesor para un grupo nuevo<select name="advisor"><option value="">Selecciona un asesor</option>${advisors}</select></label>`);
@@ -172,7 +172,8 @@ function groupsView(){
   ${canManage?`<td>${g.open?`<form data-command="group.rename" class="inline-form">
     <input type="hidden" name="group" value="${g.id}"><input name="name" aria-label="Nuevo nombre de ${esc(g.name)}" required maxlength="100">
     <button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td>`:''}
-  <td><button class="table-action" data-cut="${g.id}">Ver corte ↗</button></td></tr>`).join('');
+  <td><div class="commission-actions"><button class="table-action" data-cut="${g.id}">Ver corte ↗</button>
+    ${window.AmorRemote?.admin&&!g.open&&g.closedAt?`<button class="table-action" data-admin-reopen="${g.id}">Reabrir corte</button>`:''}</div></td></tr>`).join('');
  return head('Grupos y asesores','Usa un grupo abierto o crea un corte nuevo. Los cortes cerrados conservan su historial.')
   +selector+(advisorForm||groupForm?`<div class="report-grid">${advisorForm}${groupForm}</div>`:'')+advisorRoutes
   +`<section class="panel"><div class="panel-head"><h2>Cortes registrados</h2><span>${ledger.groups.length} grupos</span></div>
@@ -264,6 +265,11 @@ document.addEventListener('submit',async event=>{
  if(save?.disabled)return;
  try{
   const data=Object.fromEntries(new FormData(form));
+  if(action==='admin.record.edit'&&data.kind==='commissions'&&form.elements.paid){
+   if(form.elements.paid.checked&&!data.paidAt)throw new Error('Captura la fecha de pago o desmarca Comisión pagada.');
+   if(!form.elements.paid.checked)data.paidAt='';
+   delete data.paid;
+  }
   if(action==='group.rename'&&operatorWorkspace())throw new Error('Esta acción requiere acceso de administrador.');
   if(data.group&&!canWriteInGroup(data.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
   if(action==='admin.group.move'&&!confirm('¿Mover este movimiento al grupo seleccionado?'))return;
