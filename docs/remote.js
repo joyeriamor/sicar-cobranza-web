@@ -5,6 +5,8 @@
   let demonstration = null;
   let generation = 0;
   let saving = false;
+  let snapshot = null;
+  let incrementalAvailable = true;
   const retryKeys = new Map();
 
   function fromServer(rows) {
@@ -14,6 +16,7 @@
     const collectionById = new Map(rows.collections.map(c => [c.id, c]));
     const differenceById = new Map(rows.differences.map(d => [d.id, d]));
     const saleById = new Map(rows.sales.map(v => [v.id, v]));
+    const groupIndex = new Map(groups.map((group, index) => [group.id, index]));
     const expensesByClose = new Map();
     for (const expense of rows.expenses) {
       if (!expensesByClose.has(expense.id_arqueo)) expensesByClose.set(expense.id_arqueo, []);
@@ -23,7 +26,7 @@
       groups,ticketsEnabled:!!rows.ticketsEnabled, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre,routeNumber:a.numero_ruta})),
       sales:rows.sales.map(v => {
         const c = collectionBySale.get(v.id);
-        const route=groups.findIndex(g=>g.id===c?.id_grupo);
+        const route=groupIndex.get(c?.id_grupo)??-1;
         return {id:v.id,route,advisor:String(v.id_asesor),
           date:v.fecha,folio:v.folio,name:v.cliente_nombre,amount:v.monto,cancelledOn:v.cancelada_el,importGroup:v.id_grupo_importacion};
       }),
@@ -81,23 +84,73 @@
     render();
   }
 
-  async function read(connection) {
+  function unpack(blocks) {
+    const rows = {};
+    for (const [key, [, value]] of blocks) {
+      const [section, block] = key.split(':');
+      if (block === undefined) {
+        rows[section] = value;
+      } else {
+        rows[section] ??= [];
+        for (const row of value) rows[section].push(row);
+      }
+    }
+    const compareDate = (a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0;
+    rows.sales.sort((a,b) => compareDate(b,a) || b.id-a.id);
+    rows.payments.sort((a,b) => compareDate(a,b) || a.id.localeCompare(b.id));
+    for (const section of ['collections','commissions','differences','recoveries','enrollments','overdue','audit','expenses','closings']) {
+      rows[section].sort((a,b) => a.id-b.id);
+    }
+    return rows;
+  }
+
+  async function read(connection, previous) {
+    const message = 'No se pudo cargar la operación de SICAR Cobranza. Revisa la conexión y vuelve a intentarlo.';
+    if (incrementalAvailable) {
+      const known = Object.fromEntries(Array.from(previous ?? [], ([key, [hash]]) => [key, hash]));
+      const {data, error} = await connection.rpc('sicar_estado_incremental',{conocidos:known});
+      if (!error && data) {
+        const changes = Object.entries(data.blocks);
+        if (previous && !changes.length && !data.removed.length) return null;
+        const blocks = new Map(previous);
+        for (const key of data.removed) blocks.delete(key);
+        for (const [key, block] of changes) blocks.set(key, block);
+        return {blocks, state:fromServer(unpack(blocks))};
+      }
+      if (error?.code !== 'PGRST202') throw new Error(message);
+      incrementalAvailable = false;
+    }
     const {data, error} = await connection.rpc('sicar_estado');
-    if (error || !data) throw new Error('No se pudo cargar la operación de SICAR Cobranza. Revisa la conexión y vuelve a intentarlo.');
-    return fromServer(data);
+    if (error || !data) throw new Error(message);
+    return {blocks:null, state:fromServer(data)};
+  }
+
+  function show(next, resetFilters = false) {
+    if (next) {
+      snapshot = next;
+      display(next.state, resetFilters);
+    } else if (resetFilters) {
+      display(ledger, true);
+    }
   }
 
   async function activate(connection, nextRole, isCurrent) {
     const ticket = generation;
-    const next = await read(connection);
-    if (ticket !== generation || !isCurrent()) return false;
     const firstLiveLoad = client === null;
     const resetFilters = firstLiveLoad || role !== nextRole;
+    const previous = resetFilters ? null : snapshot;
+    const next = resetFilters || !saving ? await read(connection, previous?.blocks) : null;
+    if (ticket !== generation || !isCurrent()) return false;
     if (firstLiveLoad) demonstration = ledger;
+    if (!firstLiveLoad && resetFilters) {
+      generation++;
+      saving = false;
+      retryKeys.clear();
+    }
     if (resetFilters) resetWorkspace();
     client = connection;
     role = nextRole;
-    display(next, resetFilters);
+    if (resetFilters || (!saving && snapshot === previous)) show(next, resetFilters);
     if(firstLiveLoad&&role==='admin'&&location.hash.split('?')[0]==='#usuarios')navigate();
     return true;
   }
@@ -109,6 +162,8 @@
     role = null;
     demonstration = null;
     saving = false;
+    snapshot = null;
+    incrementalAvailable = true;
     retryKeys.clear();
     resetWorkspace();
     if(typeof clearImportPreview==="function")clearImportPreview();
@@ -127,8 +182,9 @@
   async function refresh() {
     if (!client || saving) return;
     const ticket = generation;
-    const next = await read(client);
-    if (ticket === generation) display(next);
+    const previous = snapshot;
+    const next = await read(client, previous?.blocks);
+    if (ticket === generation && !saving && snapshot === previous) show(next);
   }
 
   async function command(action, data) {
@@ -154,14 +210,14 @@
         throw new Error(message);
       }
       try {
-        const next = await read(connection);
+        const next = await read(connection, snapshot?.blocks);
         if (ticket !== generation) throw new Error('La sesión cambió.');
         if(action==='operation.reset'){
           clearImportPreview();
           clearReportFilters();
           resetCommissionView();
         }
-        display(next,action==='operation.reset');
+        show(next,action==='operation.reset');
       } catch {
         throw new Error('Supabase confirmó el guardado. Reintenta con los mismos datos para actualizar la pantalla.');
       }

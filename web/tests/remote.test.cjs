@@ -1,0 +1,74 @@
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = readFileSync(path.join(__dirname, '../remote.js'), 'utf8');
+const state = {
+  groups:[], advisors:[], sales:[], collections:[], payments:[], commissions:[],
+  differences:[], recoveries:[], enrollments:[], overdue:[], closings:[],
+  expenses:[], audit:[], absences:[], assignments:[], bonusPlans:{}, ticketsEnabled:false
+};
+const paged = ['sales','collections','payments','commissions','differences','recoveries',
+  'enrollments','overdue','closings','expenses','audit'];
+const initialBlocks = Object.fromEntries(Object.entries(state).map(([key,value]) =>
+  [paged.includes(key) ? key+':empty' : key, ['initial-'+key,value]]));
+
+function setup(rpc) {
+  const browser = vm.createContext({
+    window:{}, AmorWorkflow:{normalize:value=>value}, ledger:state, location:{hash:''},
+    payments:[], activeGroupId:null, query:'', routeFilter:'', statusFilter:'',
+    collectionFrom:'', collectionTo:'', cutGroup:null, activeSale:null, activeOperation:null,
+    correctingOperation:false,
+    resetWorkspace(){}, syncCatalogs(){}, render(){}, workGroup(){}, workAdvisorId:null,
+    resetCommissionView(){}, document:{getElementById(){}},
+    crypto:{randomUUID:()=> 'operation-id'}
+  });
+  vm.runInContext(source,browser);
+  return {browser, remote:browser.window.AmorRemote, api:{rpc}};
+}
+
+test('sincroniza bloques nuevos y borrados después de guardar y limpia las firmas al salir',async () => {
+  const full = {...initialBlocks,
+    'sales:1':['second',[{id:33,fecha:'2026-09-07'}]],
+    'sales:0':['first',[{id:1,fecha:'2026-12-01'},{id:2,fecha:'2026-12-01'}]]
+  };
+  delete full['sales:empty'];
+  const calls = [];
+  const replies = [
+    {blocks:full,removed:[]}, {id:1},
+    {blocks:{'sales:0':['first-changed',[{id:3,fecha:'2026-12-02'}]]},removed:['sales:1']},
+    {blocks:{},removed:[]}, {blocks:initialBlocks,removed:[]}
+  ];
+  const {browser,remote,api} = setup((name,args) => {
+    calls.push([name,args]);
+    return {data:replies.shift()};
+  });
+  const ids = () => Array.from(browser.ledger.sales,row => row.id);
+  await remote.activate(api,'admin',()=>true);
+  assert.deepEqual(ids(),[2,1,33]);
+  assert.deepEqual(await remote.command('sale.import',{}),{id:1});
+  assert.deepEqual(ids(),[3]);
+  assert.deepEqual(calls.map(([name])=>name),['sicar_estado_incremental','sicar_ejecutar','sicar_estado_incremental']);
+  assert.equal(calls[2][1].conocidos['sales:1'],'second');
+  const ledger = browser.ledger;
+  await remote.refresh();
+  assert.equal(browser.ledger,ledger);
+  assert.equal(calls[3][1].conocidos['sales:1'],undefined);
+  remote.leave();
+  await remote.activate(api,'usuario',()=>true);
+  assert.deepEqual(Object.keys(calls[4][1].conocidos),[]);
+  assert.deepEqual(ids(),[]);
+});
+
+test('conserva la carga completa mientras la conexión no tenga la función nueva',async () => {
+  const calls = [];
+  const {remote,api} = setup(name => {
+    calls.push(name);
+    return name==='sicar_estado_incremental' ? {error:{code:'PGRST202'}} : {data:state};
+  });
+  await remote.activate(api,'usuario',()=>true);
+  await remote.refresh();
+  assert.deepEqual(calls,['sicar_estado_incremental','sicar_estado','sicar_estado']);
+});
