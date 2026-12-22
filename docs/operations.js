@@ -19,7 +19,15 @@ function saveLedger(next){
   const raw=JSON.stringify(next);localStorage.setItem(ledgerKey,raw);ledger=next;ledgerRaw=raw;
   payments=ledger.payments;
 }
-const operationFor=s=>s&&ledger.operations.find(o=>o.sale===s.id);
+let operationIndexSource,operationIndexSize=-1,operationIndex=new Map();
+function operationFor(s){
+ if(!s)return undefined;
+ if(operationIndexSource!==ledger.operations||operationIndexSize!==ledger.operations.length){
+  operationIndexSource=ledger.operations;operationIndexSize=ledger.operations.length;
+  operationIndex=new Map(ledger.operations.map(o=>[o.sale,o]));
+ }
+ return operationIndex.get(s.id);
+}
 function canCorrectOperation(operation){
   if(!operation||!window.AmorRemote?.live)return false;
   const group=ledger.groups.find(g=>g.id===operation.group);
@@ -45,6 +53,7 @@ function openOperation(id,correction=false){
   const list=workSales().filter(s=>!s.cancelledOn);
   if(!list.length){toast('No hay ventas disponibles para registrar cobros.');return;}
   const requested=list.find(s=>s.id===Number(id));
+  if(id&&!requested){toast('El folio no está disponible para este asesor.');return;}
   if(correction&&!canCorrectOperation(operationFor(requested))){toast('Selecciona un cobro de tu corte abierto.');return;}
   if(operatorWorkspace()&&!workGroup()&&!operationFor(requested)){openWorkspace();return;}
   operationDialog();
@@ -130,7 +139,7 @@ function previewOperation(){
     const commissionMessage=removesCommission?'La comisión pendiente se quitará al guardar.'
       :r.informativo?'Concepto informativo: no genera comisión.'
       :r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.';
-    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${commissionMessage}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir los datos.</p>':''}`;
+    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.tipo==='Regalo'?0:r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${commissionMessage}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir los datos.</p>':''}`;
     error.textContent='';save.disabled=!!activeOperation&&activeOperation.saldo===0&&!correctingOperation;
   }catch(e){
     error.textContent=e.message;
@@ -242,7 +251,7 @@ async function submitRemoteOperation(){
 const bonusTypes=['Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar'];
 function bonosView(){
   const selected=routeFilter===''?Math.max(0,ledger.groups.findIndex(g=>g.id===activeGroupId)):Number(routeFilter);
-  const group=ledger.groups[selected]||ledger.groups[0];
+  const group=workGroups().find(g=>g.id===ledger.groups[selected]?.id)||workGroups()[0];
   if(!group)return head('Bonos','Consulta los objetivos por grupo.')+'<p class="empty">Aún no hay grupos disponibles.</p>';
   const documents=ledger.operations.filter(o=>o.group===group.id).map(o=>{
     const sale=sales.find(s=>s.id===o.sale);
@@ -251,7 +260,7 @@ function bonosView(){
   const b=ledger.bonusPlans?.[group.id]||AmorRules.bonos(documents);
   const register=(key,type,amount,name)=>{
     const prior=ledger.differences.find(d=>d.group===group.id&&d.tipo===type);
-    if(prior)return `<p>Registrado · ${esc(prior.name)} · ${mxn(prior.amount)} · ${esc(prior.folio)}</p>`;
+    if(prior)return `<p>Registrado · ${esc(prior.name)} · ${mxn(prior.amount)} · ${esc(prior.folio)}</p><p class="muted">Objetivo ${mxn(amount)} · Diferencia frente a objetivo ${mxn(amount-prior.amount)}</p>`;
     if(!amount||!group.open||!window.AmorRemote?.live||!canWriteInGroup(group.id))return '';
     const isCash=key==='efectivo';
     return `<form data-command="bonus.register"><input type="hidden" name="group" value="${group.id}">
@@ -262,7 +271,7 @@ function bonosView(){
       <button class="button secondary" type="submit">Registrar ${esc(type.toLowerCase())}</button></div></form>`;
   };
   return head('Bonos por grupo','Cuenta el documento elegible de mayor importe de cada persona.')
-    +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(groupCaption(g))}</option>`).join('')}</select></label>
+    +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>canViewWorkGroup(g.id)?`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(groupCaption(g))}</option>`:'').join('')}</select></label>
       <dl class="calculation"><div><dt>Personas con mínimo $1,000</dt><dd>${b.nivel}</dd></div>
         <div><dt>Candidatas con mínimo $1,500</dt><dd>${b.personasMinimo1500}</dd></div></dl>
       <h2 class="bonus-total">Bono de Casa <strong class="inline-total money">${mxn(b.bonoCasa)}</strong></h2>${register('casa','Bono de Casa',b.bonoCasa)}

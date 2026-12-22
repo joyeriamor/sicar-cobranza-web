@@ -166,6 +166,8 @@
     incrementalAvailable = true;
     retryKeys.clear();
     resetWorkspace();
+    if(typeof resetAuditPage==='function')resetAuditPage();
+    if(typeof clearAdvisorCommission==='function')clearAdvisorCommission();
     if(typeof clearImportPreview==="function")clearImportPreview();
     if(typeof clearAdminUsers==="function")clearAdminUsers();
     if(typeof clearReportFilters==='function')clearReportFilters();
@@ -238,6 +240,33 @@
     return data;
   }
 
-  window.AmorRemote = {activate,leave,refresh,command,users,
+  async function auditPage({group,from,to,offset=0}){
+    if(!client)throw new Error('Inicia sesión para consultar.');
+    const ticket=generation,advisor=workAdvisorId;
+    let query=client.from('auditoria').select('id,fecha,accion,id_grupo,id_usuario,antes,despues',{count:'exact'});
+    if(role!=='admin'){
+      const ids=workGroups().map(g=>g.id);
+      if(!ids.length)return {entries:[],count:0};
+      query=query.in('id_grupo',ids);
+    }
+    if(group)query=query.eq('id_grupo',group);
+    if(from)query=query.gte('fecha',from+'T00:00:00-06:00');
+    if(to)query=query.lt('fecha',new Date(Date.parse(to+'T00:00:00-06:00')+86400000).toISOString());
+    const {data,error,count}=await query.order('id',{ascending:false}).range(offset,offset+99);
+    if(ticket!==generation||advisor!==workAdvisorId)throw new Error('El contexto de trabajo cambió.');
+    if(error)throw new Error(error.message);
+    return {entries:data.map(a=>({id:a.id,date:a.fecha,group:a.id_grupo,actor:a.id_usuario,action:a.accion,before:a.antes,after:a.despues})),count};
+  }
+
+  async function advisorCommission(group) {
+    if (!client || role!=='admin') throw new Error('Esta consulta requiere acceso de administrador.');
+    const ticket=generation;
+    const {data,error}=await client.rpc('sicar_comision_asesor',{grupo:group});
+    if(ticket!==generation||role!=='admin')throw new Error('La sesión cambió.');
+    if(error)throw new Error(error.message);
+    return data;
+  }
+
+  window.AmorRemote = {activate,leave,refresh,command,users,advisorCommission,auditPage,
     get live(){return client !== null;},get admin(){return role === 'admin';}};
 })();

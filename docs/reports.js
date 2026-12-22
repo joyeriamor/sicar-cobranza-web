@@ -1,23 +1,23 @@
 'use strict';
 const reportColumns={
-  general:['Fecha de venta','Asesor','Grupo','Corte','Folio','Cliente','Modalidad','Venta','Cobrado','Saldo','Estado','Fecha de cancelación'],
-  cobros:['Fecha','Grupo','Asesor','Folio','Cliente','Modalidad','Venta','Nota de crédito','Neto','Base','Ganancia','Ajuste','Acumulado','Saldo','Estado'],
+  general:['Fecha de venta','Asesor','Grupo','Corte','Folio','Cliente','Modalidad','Venta','Cobrado','Saldo','Estado','Fecha de cancelación','Último corte sin asistencia'],
+  cobros:['Fecha de venta','Grupo','Asesor','Folio','Cliente','Modalidad','Venta','Nota de crédito','Neto','Base','Ganancia','Ajuste','Acumulado','Saldo','Estado','Comisión promotora','Efectivo cobrado','Fecha de registro'],
   abonos:['Fecha','Grupo','Asesor','Folio','Cliente','Tipo','Forma de pago','Importe','Observaciones'],
   comisiones:['Fecha','Grupo','Asesor','Folio','Cliente','Concepto','Importe','Estado','Fecha de pago'],
   pagadas:['Fecha de pago','Corte que pagó','Asesor','Grupo de origen','Folio / Referencia','Cliente','Concepto','Comisión pagada'],
   operaciones:['Fecha','Grupo','Asesor','Folio / Referencia','Cliente','Concepto','Importe','Pago','Diferencia','Detalle'],
-  cierres:['Fecha','Grupo','Asesor','Importe del corte','Gastos','Efectivo','Depósitos','Diferencia','Estado']
+  cierres:['Fecha','Grupo','Asesor','Importe del corte','Gastos','Efectivo','Depósitos','Diferencia','Estado','Total entregado']
 };
 const reportTitles={general:'General de folios',cobros:'Cobranza',abonos:'Abonos y correcciones',comisiones:'Comisiones',pagadas:'Comisiones pagadas',operaciones:'Operaciones auxiliares',cierres:'Arqueos y cierres'};
-const reportState={kind:'general',group:'',advisor:'',from:'',to:'',query:'',status:'',cut:'',page:1};
+const reportState={kind:'general',group:'',advisor:'',from:'',to:'',query:'',status:'',cut:'',page:1,concept:'',module:'',dateBasis:'venta',sale:''};
 const reportPageSize=100;
 function clearReportFilters(){
   const paidReport=location.hash.split('?')[0]==='#comisiones-pagadas';
   const range=location.hash==='#comisiones-pagadas?periodo=mes'?reportMonth():{from:'',to:''};
-  Object.assign(reportState,{kind:paidReport?'pagadas':'general',group:'',advisor:'',...range,query:'',status:'',cut:'',page:1});
+  Object.assign(reportState,{kind:paidReport?'pagadas':'general',group:'',advisor:'',...range,query:'',status:'',cut:'',page:1,concept:'',module:'',dateBasis:'venta',sale:''});
 }
 function resetReportWorkspace(){
-  Object.assign(reportState,{group:'',advisor:'',page:1});
+  Object.assign(reportState,{group:'',advisor:'',page:1,sale:'',query:''});
 }
 const reportDate=value=>!value?'':/^\d{4}-\d{2}-\d{2}$/.test(value)?value:
   new Date(value).toLocaleDateString('en-CA',{timeZone:'America/Mexico_City'});
@@ -28,23 +28,28 @@ function reportMonth(now=new Date()){
   return {from:to.slice(0,7)+'-01',to};
 }
 const reportStatus=kind=>({general:['Pendiente','No llegó','Con abonos','Liquidado','Cancelado'],
-  cobros:['Pendiente','Con abonos','Liquidado'],comisiones:['Pendiente','Seleccionada','Pagada'],
+  cobros:['Pendiente','Con abonos','Liquidado','Sin registro','Sin abono','Dev. Todo','No llegó','Cancelado'],comisiones:['Pendiente','Seleccionada','Pagada'],
   cierres:['Cuadrado','Faltante','Sobrante']})[kind]||[];
 
 function generalReportRows(groupIndex,advisorIndex){
   const operations=new Map(ledger.operations.map(o=>[o.sale,o]));
   const currentAbsences=new Set(ledger.absences.filter(a=>groupIndex.get(a.group)?.open&&
     (!operations.has(a.sale)||operations.get(a.sale).group===a.group)).map(a=>a.sale));
+  const lastAbsence=new Map();
+  for(const absence of ledger.absences){
+    const group=groupIndex.get(absence.group),prior=lastAbsence.get(absence.sale);
+    if(group&&(!prior||String(group.closedAt||group.date||'')>String(prior.closedAt||prior.date||'')||(String(group.closedAt||group.date||'')===String(prior.closedAt||prior.date||'')&&group.id>prior.id)))lastAbsence.set(absence.sale,group);
+  }
   return sales.map(s=>{
-    const operation=operations.get(s.id),group=groupIndex.get(operation?.group);
-    const cut=group?.open===false?'cerrado':'pendiente';
-    const cutLabel=group?group.open?'Abierto':'Cerrado':'Sin grupo';
+    const operation=operations.get(s.id),absence=lastAbsence.get(s.id),group=groupIndex.get(operation?.group);
+    const cut=(group||absence)?.open===false?'cerrado':'pendiente';
+    const cutLabel=group?group.open?'Abierto':'Cerrado':absence?(absence.open?'Abierto sin cobro':'Cerrado sin cobro'):'Sin grupo';
     const applied=operation?.pagoCliente??0;
     const amount=AmorRules.informativos.includes(operation?.tipo)?0:applied,balance=s.cancelledOn?0:operation?.saldo??s.amount;
-    const state=s.cancelledOn?'Cancelado':balance===0?'Liquidado':currentAbsences.has(s.id)?'No llegó':applied>0?'Con abonos':'Pendiente';
-    return {group:group?.id,advisor:s.advisor||group?.advisor,date:reportDate(s.date),state,cut,amount,balance,
+    const state=s.cancelledOn?'Cancelado':balance===0?'Liquidado':(currentAbsences.has(s.id)||!operation&&absence)?'No llegó':applied>0?'Con abonos':'Pendiente';
+    return {group:(group||absence)?.id,advisor:s.advisor||group?.advisor,date:reportDate(s.date),state,cut,amount,balance,
       cells:[reportDay(s.date),advisorIndex.get(s.advisor||group?.advisor)||'',group?groupCaption(group):'',cutLabel,
-        s.folio,s.name,operation?.tipo||'',s.amount,amount,balance,state,reportDay(s.cancelledOn)]};
+        s.folio,s.name,operation?.tipo||'',s.amount,amount,balance,state,reportDay(s.cancelledOn),absence?groupCaption(absence):'']};
   });
 }
 
@@ -56,14 +61,27 @@ function reportRows(kind){
   const row=(entry,fields,state='')=>{
     const group=groupIndex.get(entry.group);
     const advisor=group?.advisor||'';
-    return {group:entry.group,advisor,date:reportDate(entry.date),state,
+    return {group:entry.group,advisor,date:reportDate(entry.date),state,sale:entry.sale,
       cells:[reportMoment(entry.date),group?.name||'',advisorIndex.get(advisor)||'',...fields]};
   };
   const reference=entry=>[entry.folio||saleIndex.get(entry.sale)?.folio||'',entry.name||saleIndex.get(entry.sale)?.name||''];
-  if(kind==='cobros')return ledger.operations.map(o=>{
-    const state=o.saldo===0?'Liquidado':o.pagoCliente>0?'Con abonos':'Pendiente';
-    return row(o,[...reference(o),o.tipo,o.monto,o.nota,o.montoNeto,o.montoBase,o.gananciaVendedora,o.ajuste,o.pagoCliente,o.saldo,state],state);
-  });
+  if(kind==='cobros'){
+    const operations=new Map(ledger.operations.map(o=>[o.sale,o]));
+    const absences=new Set(ledger.absences.map(a=>a.sale));
+    return sales.map(s=>{
+      const o=operations.get(s.id),group=groupIndex.get(o?.group);
+      const applied=o?.pagoCliente??0;
+      const cash=AmorRules.informativos.includes(o?.tipo)?0:applied;
+      const remaining=s.cancelledOn?0:o?.saldo??s.amount;
+      const returned=o&&['Consigna','Consigna/PXC','Especial','Especial 60%'].includes(o.tipo)&&o.nota>0&&o.nota>=s.amount-1;
+      const state=s.cancelledOn?'Cancelado':returned?'Dev. Todo':!o?(absences.has(s.id)?'No llegó':'Sin registro'):
+        remaining===0?'Liquidado':applied>0?'Con abonos':AmorRules.informativos.includes(o.tipo)?'Sin abono':'Pendiente';
+      const ventaDate=reportDate(s.date),recordDate=reportDate(o?.date);
+      return {group:o?.group,advisor:s.advisor||group?.advisor,date:ventaDate,recordDate,state,sale:s.id,concept:o?.tipo||'',amount:cash,balance:returned?0:remaining,
+        cells:[reportDay(ventaDate),group?groupCaption(group):'',advisorIndex.get(s.advisor||group?.advisor)||'',s.folio,s.name,o?.tipo||'',s.amount,
+          o?.nota??0,o?.montoNeto??s.amount,o?.montoBase??0,o?.gananciaVendedora??0,o?.ajuste??0,applied,returned?0:remaining,state,o?.comisionPromotora??0,cash,reportMoment(o?.date)]};
+    });
+  }
   if(kind==='abonos')return ledger.payments.map(p=>row(p,[...reference(p),p.correction?'Corrección':'Abono',p.method,p.amount,p.notes]));
   if(kind==='comisiones')return ledger.commissions.map(c=>{
     const state=c.paid?'Pagada':c.selected?'Seleccionada':'Pendiente';
@@ -108,14 +126,14 @@ function reportRows(kind){
     return rows;
   }
   if(kind==='operaciones')return [
-    ...ledger.differences.map(d=>row(d,[...reference(d),d.tipo,d.amount,d.paid,d.difference,d.notes])),
-    ...ledger.recoveries.map(r=>row(r,[...reference(r),'Recuperación',r.amount,'','',[r.tipo,r.month,r.originGroup].filter(Boolean).join(' · ')])),
-    ...ledger.enrollments.map(i=>row(i,[...reference(i),'Inscripción',i.amount,'','',''])),
-    ...ledger.overdue.map(c=>row(c,[...reference(c),'Comisión atrasada',c.amount,'','',[c.month,c.paid?'Pagada':'Pendiente'].join(' · ')]))
+    ...ledger.differences.map(d=>({...row(d,[...reference(d),d.tipo,d.amount,d.paid,d.difference,d.notes]),concept:d.tipo,module:'Diferencias'})),
+    ...ledger.recoveries.map(r=>({...row(r,[...reference(r),'Recuperación',r.amount,'','',[r.tipo,r.month,r.originGroup].filter(Boolean).join(' · ')]),concept:'Recuperación',module:'Recuperaciones'})),
+    ...ledger.enrollments.map(i=>({...row(i,[...reference(i),'Inscripción',i.amount,'','','']),concept:'Inscripción',module:'Contratos'})),
+    ...ledger.overdue.map(c=>({...row(c,[...reference(c),'Comisión atrasada',c.amount,'','',[c.month,c.paid?'Pagada':'Pendiente'].join(' · ')]),concept:'Comisión atrasada',module:'Comisiones atrasadas'}))
   ];
   return ledger.closings.map(c=>{
     const state=c.difference===0?'Cuadrado':c.difference<0?'Sobrante':'Faltante';
-    return row(c,[c.report.total,c.totalGastos,c.cash,c.deposit,c.difference,state],state);
+    return row(c,[c.report.total,c.totalGastos,c.cash,c.deposit,c.difference,state,c.totalEntregado],state);
   });
 }
 function totalPaidCommissions(rows){
@@ -135,11 +153,17 @@ function selectReports(){
   const r=reportState;
   const advisor=operatorWorkspace()?workAdvisorId:r.advisor;
   if(operatorWorkspace()&&!advisor)return [];
+  const dateOf=row=>r.kind==='cobros'&&r.dateBasis==='registro'?row.recordDate:row.date;
   return reportRows(r.kind).filter(row=>(!r.group||String(row.group)===r.group)
-    &&(!advisor||row.advisor===advisor)&&(!r.from||row.date>=r.from)&&(!r.to||row.date<=r.to)
+    &&(!advisor||row.advisor===advisor)&&(!r.from||dateOf(row)>=r.from)&&(!r.to||dateOf(row)<=r.to)
     &&(r.kind!=='general'||!r.cut||row.cut===r.cut)
-    &&(!r.status||row.state===r.status)&&(!r.query||normalize(row.cells.join(' ')).includes(normalize(r.query))))
-    .sort((a,b)=>b.date.localeCompare(a.date)||(r.kind==='pagadas'?Date.parse(b.paidAt)-Date.parse(a.paidAt):0));
+    &&(!['cobros','operaciones'].includes(r.kind)||!r.concept||row.concept===r.concept)
+    &&(r.kind!=='operaciones'||!r.module||row.module===r.module)
+    &&(r.kind!=='abonos'||!r.sale||String(row.sale)===r.sale)
+    &&(!r.status||row.state===r.status||(r.kind==='cobros'&&r.status==='Pendiente'&&row.state==='Con abonos'))
+    &&(!r.query||normalize(row.cells.join(' ')).includes(normalize(r.query))))
+    .sort((a,b)=>String(dateOf(b)||'').localeCompare(String(dateOf(a)||''))||(r.kind==='pagadas'?Date.parse(b.paidAt)-Date.parse(a.paidAt):0));
+
 }
 function reportsTable(rows){
   const cols=reportColumns[reportState.kind];
@@ -153,6 +177,17 @@ function reportsTable(rows){
   return `<div class="table-scroll"><table class="report-table"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(row=>`<tr>${row.cells.map((c,i)=>`<td${wrapColumns.includes(cols[i])?' class="report-wrap"':''}>${cell(c,cols[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${rows.length?'':'<p class="empty">No hay movimientos con estos filtros.</p>'}`;
+}
+function reportSummary(kind,rows){
+  const sums=(labels)=>labels.map(label=>{
+    const i=reportColumns[kind].indexOf(label);
+    return [label,rows.reduce((total,row)=>total+Math.round(Number(row.cells[i]||0)*100),0)/100];
+  });
+  if(kind==='cobros')return sums(['Acumulado','Efectivo cobrado','Comisión promotora','Saldo']);
+  if(kind==='cierres')return sums(['Importe del corte','Gastos','Efectivo','Depósitos','Total entregado','Diferencia']);
+  if(kind==='operaciones')return ['Contratos','Comisiones atrasadas','Recuperaciones','Diferencias'].map(module=>[module,rows.filter(row=>row.module===module).reduce((total,row)=>total+Math.round(Number(row.cells[module==='Diferencias'?7:6]||0)*100),0)/100]);
+  if(kind==='abonos'||kind==='comisiones')return sums(['Importe']);
+  return [];
 }
 function detailedReportsView(){
   const r=reportState,rows=selectReports();
@@ -171,6 +206,11 @@ function detailedReportsView(){
   const groups=ledger.groups.filter(g=>!operator||g.advisor===advisor.id);
   const unit=general?(rows.length===1?'folio':'folios'):(rows.length===1?'movimiento':'movimientos');
   const totals=general&&rows.length?generalReportTotals(rows):null;
+  const accumulated=reportSummary(r.kind,rows);
+  const concepts=r.kind==='cobros'?AmorRules.tipos:r.kind==='operaciones'?[...new Set(reportRows('operaciones').filter(row=>!operator||row.advisor===advisor.id).map(row=>row.concept))].sort():[];
+  const statusNames=r.kind==='cobros'?{Liquidado:'Liquidado (Pagado)',Pendiente:'Pendiente de pago'}:{};
+  const fromLabel=paymentsReport?'Pago desde':general||r.kind==='cobros'&&r.dateBasis==='venta'?'Venta desde':r.kind==='cobros'?'Registro desde':'Desde';
+  const toLabel=fromLabel==='Desde'?'Hasta':fromLabel.replace('desde','hasta');
   return head('Reportes','Consulta movimientos por grupo, asesor, fecha, cliente o folio.')
     +`<section class="panel report-card"><form id="report-filters"><div class="form-grid">
       <label>Reporte<select name="kind">${options(Object.entries(reportTitles),r.kind)}</select></label>
@@ -178,15 +218,21 @@ function detailedReportsView(){
         `<label>Asesor<select name="advisor"><option value="">Todos</option>${options(ledger.advisors.map(a=>[a.id,advisorCaption(a)]),r.advisor)}</select></label>`}
       <label>${paymentsReport?'Corte que pagó':'Grupo'}<select name="group"><option value="">Todos</option>${options(groups.map(g=>[g.id,groupCaption(g)]),r.group)}</select></label>
       ${general?`<label>Corte<select name="cut">${options([['','Todos'],['pendiente','Pendientes de corte'],['cerrado','Cortes cerrados']],r.cut)}</select></label>`:''}
-      ${paymentsReport?'':`<label>Estado<select name="status"><option value="">Todos</option>${options(reportStatus(r.kind).map(s=>[s,s]),r.status)}</select></label>`}
-      <label>${paymentsReport?'Pago desde':general?'Venta desde':'Desde'}<input name="from" type="date" value="${esc(r.from)}"></label>
-      <label>${paymentsReport?'Pago hasta':general?'Venta hasta':'Hasta'}<input name="to" type="date" value="${esc(r.to)}"></label>
+      ${paymentsReport?'':`<label>Estado<select name="status"><option value="">Todos</option>${options(reportStatus(r.kind).map(s=>[s,statusNames[s]||s]),r.status)}</select></label>`}
+      ${r.kind==='operaciones'?`<label>Módulo<select name="module"><option value="">Todos</option>${options(['Contratos','Comisiones atrasadas','Recuperaciones','Diferencias'].map(m=>[m,m]),r.module)}</select></label>`:''}
+      ${concepts.length?`<label>${r.kind==='cobros'?'Modalidad':'Concepto'}<select name="concept"><option value="">Todos</option>${options(concepts.map(c=>[c,c]),r.concept)}</select></label>`:''}
+      ${r.kind==='cobros'?`<label>Fecha a consultar<select name="dateBasis">${options([['venta','Fecha de venta'],['registro','Fecha de registro del cobro']],r.dateBasis)}</select></label>`:''}
+      ${r.kind==='abonos'&&r.sale?`<input type="hidden" name="sale" value="${esc(r.sale)}"><button type="button" class="button secondary" data-clear-folio-history>Ver todos los abonos</button>`:''}
+      <label>${fromLabel}<input name="from" type="date" value="${esc(r.from)}"></label>
+      <label>${toLabel}<input name="to" type="date" value="${esc(r.to)}"></label>
       <label>Cliente o folio<input name="query" maxlength="200" value="${esc(r.query)}"></label></div>
       <div class="dialog-actions"><button class="button secondary" type="submit">Aplicar filtros</button>
       <button class="button secondary" type="button" data-report-export="csv" ${rows.length?'':'disabled'}>Descargar CSV</button>
+      <button class="button secondary" type="button" data-report-export="xlsx" ${rows.length?'':'disabled'}>Descargar Excel</button>
       <button class="button primary" type="button" data-report-export="pdf" ${rows.length?'':'disabled'}>Descargar PDF</button></div></form>
       <p>${rows.length} ${unit}${totals?` · ${totals.cancelled} ${totals.cancelled===1?'cancelado':'cancelados'}`:''}</p>
       ${totals?`<div class="summary-strip">${summaryTotal('Total cobrado',totals.paid/100,true)}${summaryTotal('Saldo pendiente',totals.balance/100)}</div>`:''}
+      ${accumulated.length?`<div class="summary-strip">${accumulated.map(([label,amount],i)=>summaryTotal(label,amount,i===0)).join('')}</div>`:''}
       ${reportsTable(visible)}
       ${pageCount>1?`<div class="summary-strip" role="group" aria-label="Páginas del reporte">
         <button class="button secondary" data-report-page="${currentPage-1}" ${currentPage===1?'disabled':''}>Anterior</button>
@@ -201,7 +247,7 @@ function reportPdfFilters(filters){
   const cut={pendiente:'Pendientes de corte',cerrado:'Cortes cerrados'}[filters.cut];
   return [
     advisor&&`Asesor: ${advisorCaption(advisor)}`,group&&`Grupo: ${groupCaption(group)}`,
-    cut&&`Corte: ${cut}`,filters.status&&`Estado: ${filters.status}`,
+    cut&&`Corte: ${cut}`,filters.module&&`Módulo: ${filters.module}`,filters.concept&&`Concepto: ${filters.concept}`,filters.status&&`Estado: ${filters.status}`,
     filters.from&&`Desde: ${reportDay(filters.from)}`,filters.to&&`Hasta: ${reportDay(filters.to)}`,
     filters.query&&`Cliente o folio: ${filters.query}`
   ].filter(Boolean).join('  |  ');
@@ -256,7 +302,7 @@ async function reportPdf(kind,rows,filters){
       doc.setFont('helvetica','normal').setTextColor('#34465B').setFontSize(9.5);
       const totals=kind==='general'?generalReportTotals(rows):null;
       const summary=[`${rows.length} registros`,totals&&`Cancelados: ${totals.cancelled}  |  Cobrado: ${mxn(totals.paid/100)}  |  Saldo pendiente: ${mxn(totals.balance/100)}`,
-        kind==='pagadas'&&`Total pagado: ${mxn(totalPaidCommissions(rows))}`].filter(Boolean).join('  |  ');
+        kind==='pagadas'&&`Total pagado: ${mxn(totalPaidCommissions(rows))}`,...reportSummary(kind,rows).map(([label,value])=>label+': '+mxn(value))].filter(Boolean).join('  |  ');
       for(const text of [filters,summary].filter(Boolean)){
         const lines=doc.splitTextToSize(text,tableWidth);
         lines.forEach(line=>{doc.text(line,margin,y+9);y+=13;});
@@ -295,12 +341,36 @@ async function reportPdf(kind,rows,filters){
   return doc.output('blob');
 }
 
+async function reportExcel(kind,rows,filters){
+ const ExcelJS=await AmorImport.loadExcel(),book=new ExcelJS.Workbook();
+ book.creator='SICAR Cobranza';
+ const sheet=book.addWorksheet('Reporte',{views:[{state:'frozen',ySplit:3}]});
+ const headers=reportColumns[kind];
+ sheet.addRow([reportTitles[kind]]);
+ sheet.addRow([filters||'Todos los registros autorizados']);
+ const heading=sheet.addRow(headers);
+ heading.font={bold:true,color:{argb:'FFFFFFFF'}};
+ heading.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF24466D'}};
+ sheet.columns.forEach((col,i)=>{col.width=Math.max(15,Math.min(42,headers[i].length+6,headers[i]==='Cliente'?42:30));});
+ for(const row of rows){
+  const line=sheet.addRow(row.cells.map(value=>value??''));
+  line.eachCell(cell=>{if(typeof cell.value==='number')cell.numFmt='#,##0.00;[Red](#,##0.00)';});
+ }
+ sheet.autoFilter={from:{row:3,column:1},to:{row:3,column:headers.length}};
+ for(const [label,amount] of reportSummary(kind,rows))sheet.addRow([label,amount]).getCell(2).numFmt='#,##0.00';
+ if(kind==='general'){
+  const total=generalReportTotals(rows);
+  sheet.addRow(['Total cobrado',total.paid/100]);sheet.addRow(['Saldo pendiente',total.balance/100]);
+ }
+ if(kind==='pagadas')sheet.addRow(['Total pagado',totalPaidCommissions(rows)]);
+ return new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
 document.addEventListener('change',event=>{
-  if(event.target.form?.id==='report-filters'&&event.target.name==='kind'){
+  if(event.target.form?.id==='report-filters'&&['kind','dateBasis'].includes(event.target.name)){
     const data=Object.fromEntries(new FormData(event.target.form));
     if(!Object.hasOwn(reportTitles,data.kind))return;
     if(location.hash.split('?')[0]==='#comisiones-pagadas'&&data.kind!=='pagadas')history.replaceState(null,'','#reportes');
-    Object.assign(reportState,data,{status:'',cut:'',page:1});render();
+    Object.assign(reportState,data,event.target.name==='kind'?{status:'',cut:'',concept:'',module:'',sale:'',page:1}:{page:1});render();
   }
 });
 document.addEventListener('submit',event=>{
@@ -312,6 +382,15 @@ document.addEventListener('submit',event=>{
   Object.assign(reportState,data,{page:1});render();
 });
 document.addEventListener('click',async event=>{
+  const historyButton=event.target.closest('[data-folio-history]');
+  if(historyButton){
+    const sale=workSales().find(s=>s.id===Number(historyButton.dataset.folioHistory));
+    if(!sale)return;
+    Object.assign(reportState,{kind:'abonos',group:'',advisor:'',from:'',to:'',query:'',status:'',cut:'',concept:'',module:'',sale:String(sale.id),page:1});
+    if(location.hash==='#reportes'){page='reportes';render();}else location.hash='reportes';
+    return;
+  }
+  if(event.target.closest('[data-clear-folio-history]')){reportState.sale='';render();return;}
   const pager=event.target.closest('[data-report-page]');
   if(pager&&!pager.disabled){
     reportState.page=Math.max(1,Number(pager.dataset.reportPage));
@@ -329,8 +408,10 @@ document.addEventListener('click',async event=>{
   }
   button.disabled=true;
   try{
-    downloadSicarFile(await reportPdf(kind,rows,reportPdfFilters(reportState)),filename+'.pdf');
-    toast('Reporte PDF descargado.');
+    const xlsx=button.dataset.reportExport==='xlsx';
+    const filters=reportPdfFilters(reportState);
+    downloadSicarFile(await (xlsx?reportExcel(kind,rows,filters):reportPdf(kind,rows,filters)),filename+(xlsx?'.xlsx':'.pdf'));
+    toast(xlsx?'Reporte Excel descargado.':'Reporte PDF descargado.');
   }catch(error){toast(error.message);}
   finally{button.disabled=false;}
 });

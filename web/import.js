@@ -100,6 +100,8 @@
       const matches=(positives.get(key(reversal))??[]).filter(row=>row.date<=reversal.date);
       if(matches.length>1){
         result.issues.push({row:reversal.label,message:'Hay más de un Ticket positivo con el mismo folio e importe.'});
+      }else if(!matches.length){
+        result.issues.push({row:reversal.label,message:'Cancelación sin Ticket positivo X del mismo folio e importe. Incluye ambos renglones para confirmarla.'});
       }else if(matches.length===1&&!matches[0].cancellation){
         matches[0].cancellation={date:reversal.date,amount:-reversal.amount};
         omittedTotals.negative--;
@@ -218,26 +220,28 @@ let importPreview=null;
 let importSession=0;
 function clearImportPreview(){importPreview=null;importSession++;}
 function importAdvisor(form){
-  const id=Number(new FormData(form).get('group'));
+  const data=new FormData(form),id=Number(data.get('group'));
   const group=ledger.groups.find(g=>g.id===id&&g.open);
-  return ledger.advisors.find(a=>a.id===group?.advisor);
+  const advisorId=group?.advisor??(operatorWorkspace()?workAdvisorId:data.get('advisor'));
+  return ledger.advisors.find(a=>a.id===advisorId);
 }
 function describeImportAdvisor(form){
   const advisor=importAdvisor(form);
   form.querySelector('#import-advisor').textContent=advisor?'Asesor: '+advisorCaption(advisor)+(advisor.routeNumber?'':' · Ruta sin asignar'):'';
 }
 function importView(){
-  if(operatorWorkspace()&&!workGroup())return head('Importar ventas','Selecciona un archivo de SICAR.')+workPrompt;
-  if(!ledger.groups.some(g=>g.open))return head('Importar ventas','Selecciona un archivo de SICAR.')+'<p class="empty">Necesitas un grupo abierto para importar ventas.</p>';
-  const group=workGroup()||ledger.groups.find(g=>g.open);
-  const advisor=ledger.advisors.find(a=>a.id===group?.advisor);
-  return head('Importar ventas','Importa Excel .xlsx o PDF con texto. El grupo seleccionado indica el asesor del archivo. Cada folio se asigna al corte cuando registras su cobro.')
-    +`<section class="panel report-card"><form id="sales-import"><div class="form-grid">${groupSelect()}
-    <label>Archivo de ventas<input type="file" id="sales-file" accept=".xlsx,.pdf" required></label></div>
-    <p id="import-advisor" class="muted">${advisor?`Asesor: ${esc(advisorCaption(advisor))}${advisor.routeNumber?'':' · Ruta sin asignar'}`:''}</p>
-    <p id="import-status" role="status"></p><div id="import-preview"></div><div class="dialog-actions">
-    <button class="button secondary" type="button" data-import-preview>Revisar archivo</button>
-    <button class="button primary" type="submit" id="import-save" disabled>Guardar importación</button></div></form></section>`;
+  const operator=operatorWorkspace(),advisor=ledger.advisors.find(a=>a.id===workAdvisorId);
+  if(operator&&!advisor)return head('Importar ventas','Selecciona un asesor de trabajo.')+workPrompt;
+  if(operator&&!workGroups().length)return head('Importar ventas','Selecciona un archivo de SICAR.')+'<p class="empty">Crea el primer grupo del asesor para habilitar su importación. Después podrás importar sin grupo activo.</p>'+workPrompt;
+  const fieldHtml=operator?'<label>Asesor<input readonly value="'+esc(advisorCaption(advisor))+'"></label>':
+    '<label>Asesor<select name="advisor" required><option value="">Selecciona un asesor</option>'+ledger.advisors.map(a=>'<option value="'+esc(a.id)+'">'+esc(advisorCaption(a))+'</option>').join('')+'</select></label>';
+  return head('Importar ventas','Importa Excel .xlsx o PDF con texto. Cada folio queda sin grupo hasta registrar su cobro.')
+    +'<section class="panel report-card"><form id="sales-import"><div class="form-grid">'+fieldHtml+
+    '<label>Archivo de ventas<input type="file" id="sales-file" accept=".xlsx,.pdf" required></label></div>'+
+    '<p id="import-advisor" class="muted">'+(advisor?esc(advisorCaption(advisor)):'')+'</p>'+
+    '<p id="import-status" role="status"></p><div id="import-preview"></div><div class="dialog-actions">'+
+    '<button type="button" class="button secondary" data-import-preview>Revisar archivo</button>'+
+    '<button class="button primary" type="submit" id="import-save" disabled>Guardar importación</button></div></form></section>';
 }
 
 function showImportPreview(result,advisor){
@@ -265,7 +269,7 @@ function showImportPreview(result,advisor){
 if(typeof document!=='undefined'){
 document.addEventListener('change',event=>{
   const {form}=event.target;
-  if(form?.id!=='sales-import'||(event.target.id!=='sales-file'&&event.target.name!=='group'))return;
+  if(form?.id!=='sales-import'||(event.target.id!=='sales-file'&&!['group','advisor'].includes(event.target.name)))return;
   describeImportAdvisor(form);
   clearImportPreview();
   document.getElementById('import-save').disabled=true;
@@ -283,7 +287,7 @@ document.addEventListener('click',async event=>{
   status.textContent='Leyendo archivo…';
   try{
     const advisor=importAdvisor(button.form);
-    if(!advisor)throw new Error('Selecciona un grupo con asesor para importar ventas.');
+    if(!advisor)throw new Error('Selecciona un asesor para importar ventas.');
     const result=await AmorImport.read(file);
     if(current!==importSession||!status.isConnected)return;
     showImportPreview(result,advisor);
@@ -299,11 +303,12 @@ document.addEventListener('submit',async event=>{
   const status=document.getElementById('import-status');
   save.disabled=true;
   try{
-    const group=Number(new FormData(event.target).get('group'));
-    if(!canWriteInGroup(group))throw new Error('Selecciona un grupo de trabajo para importar ventas.');
+    const advisor=importAdvisor(event.target);
+    if(!advisor)throw new Error('Selecciona un asesor para importar ventas.');
+    const group=workGroup()?.advisor===advisor.id?workGroup().id:ledger.groups.find(g=>g.open&&g.advisor===advisor.id&&canWriteInGroup(g.id))?.id;
     const rows=importPreview;
     let result;
-    if(window.AmorRemote?.live)result=await window.AmorRemote.command('sale.import',{group,rows});
+    if(window.AmorRemote?.live)result=await window.AmorRemote.command('sale.import',group?{group,rows}:{advisor:advisor.id,rows});
     else{
       let next=ledger;
       for(const row of rows)next=AmorWorkflow.apply(next,{id:crypto.randomUUID(),type:'sale.import',data:{...row,group}});

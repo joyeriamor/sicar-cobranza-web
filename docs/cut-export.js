@@ -52,7 +52,7 @@ function buildCutExport(group){
   const pending=cancelled?0:absence?.balance??operation?.saldo??(paymentTotals.has(sale.id)?0:sale.amount);
   const commission=commissionsBySale.get(sale.id)??0;
   const mixed=type==='Especial/Consigna';
-  const consignment=['Consigna','Consigna/PXC','Promotora 50%'].includes(type);
+  const consignment=['Consigna','Consigna/PXC'].includes(type);
   const part=mixed&&candidate?.montoBase?candidate.input.consigna/candidate.montoBase:Number(consignment);
   const consignmentPay=roundMoney(amount*part),consignmentFee=roundMoney(commission*part);
   const specialPay=roundMoney(amount-consignmentPay),specialFee=roundMoney(commission-consignmentFee);
@@ -87,8 +87,9 @@ function buildCutExport(group){
    C:d.folio,D:d.name,I:d.amount,J:d.paid,K:d.difference,L:uses.length?undefined:d.tipo
   })));
  }
- const paidOther=paid.filter(r=>r.cells[6].startsWith('Comisión atrasada')||r.cells[3]!==groupCaption(group));
- if(paidOther.length)tableSection('COMISIONES ATRASADAS',paidOther.map(r=>({C:r.cells[4],D:r.cells[5],J:r.amount})));
+ // All overdue entries affect the accounting total, even if not marked paid.
+ const overdue=ledger.overdue.filter(c=>c.group===group.id);
+ if(overdue.length)tableSection('COMISIONES ATRASADAS',overdue.map(c=>({C:c.folio,D:c.name,J:c.amount,L:c.paidAt||c.paid?undefined:'Pendiente de pago'})));
  rows.push(cutLine('section',{D:'CONTRATOS',K:'GASTOS'}));
  const expenses=close?.expenses||[];
  for(let i=0;i<Math.max(enrollments.length,expenses.length,1);i++){
@@ -223,7 +224,7 @@ function downloadSicarFile(blob,filename){
 
 async function exportCutFile(id,format){
  const group=ledger.groups.find(g=>g.id===id);
- if(!group||!ledger.closings.some(c=>c.group===id))throw new Error('El reporte estará disponible al cerrar el corte.');
+ if(!group||!canViewWorkGroup(id)||!ledger.closings.some(c=>c.group===id))throw new Error('El reporte estará disponible al cerrar el corte.');
  const rows=buildCutExport(group);
  const blob=format==='pdf'?await cutPdf(rows):await cutExcel(rows);
  downloadSicarFile(blob,`Corte_${group.name.replace(/[^\p{L}\p{N} -]+/gu,'_').trim()}_${group.id}.${format}`);

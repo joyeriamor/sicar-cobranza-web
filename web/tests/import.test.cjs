@@ -70,7 +70,8 @@ test('Conserva un solo ticket cancelado cuando el positivo y el negativo llevan 
     ['Ticket','05/11/2026','31502','Rosa Pérez','X','$ 2,500.00'],
     ['Ticket','06/11/2026','31502','Rosa Pérez','X','-$ 1,500.00']
   ]);
-  assert.deepEqual(result.issues,[]);
+  assert.equal(result.issues.length,2);
+  assert.ok(result.issues.every(i=>i.message.includes('Cancelación sin Ticket positivo X')));
   assert.deepEqual(result.omittedTotals,{negative:2,zero:0});
   assert.deepEqual(result.rows.map(sale=>[sale.folio,sale.amount,sale.cancellation??null]),[
     ['31646',10400,{date:'2026-11-06',amount:-10400}],['31501',3450,null],['31502',2500,null]

@@ -101,6 +101,7 @@ document.addEventListener('submit',async event=>{
 
 const adminOptions={
   users:['Usuarios','Crear usuarios y administrar accesos.','Abrir usuarios'],
+  advisorCommission:['Comisión del asesor','Consulta privada de la comisión que corresponde a cada corte cerrado.','Consultar comisión'],
   records:['Correcciones','Editar o eliminar contratos, comisiones, diferencias y recuperaciones.','Abrir correcciones'],
   move:['Corregir grupo','Mover un cobro, abono o registro sin pago al grupo correcto.','Abrir cambio de grupo'],
   tickets:['Tickets de cobro','Configurar la impresión de tickets.'],
@@ -297,7 +298,7 @@ function adminRemoveView(){
 function administrationView(){
   if(!adminTab)return adminMenu();
   if(adminTab==='users')return usersView();
-  const views={records:adminCorrectionsView,move:adminMoveView,remove:adminRemoveView,reset:resetOperationForm};
+  const views={advisorCommission:advisorCommissionView,records:adminCorrectionsView,move:adminMoveView,remove:adminRemoveView,reset:resetOperationForm};
   return adminHeading(adminOptions[adminTab][0])+views[adminTab]();
 }
 
@@ -314,6 +315,7 @@ document.addEventListener('click',event=>{
   if(tab){
     adminTab=tab.dataset.adminTab;
     render();
+    if(adminTab==='advisorCommission')clearAdvisorCommission();
     if(adminTab==='users')void loadUsers().catch(error=>toast(error.message));
     return;
   }
@@ -414,4 +416,77 @@ document.addEventListener('change',event=>{
     adminMoveQuery=input.form.elements.query.value.trim();
     render();
   }
+});
+
+let advisorCommissionResult=null;
+function clearAdvisorCommission(){advisorCommissionResult=null;}
+const advisorCommissionLabels=[
+ ['base15','Base Consigna 15%'],['gastos','Gastos (descontados de la base 15%)'],['consigna15','Consigna 15%'],
+ ['base5','Base Consigna 5%'],['consigna5','Consigna 5%'],['promotora','Promotora 50% (5%)'],
+ ['generada','Total consigna generada'],['atrasadas','Comisiones atrasadas'],['consigna_neta','Total consigna neto'],
+ ['especial','Especial 5%'],['contado','Contado 5%'],['especial_contado','Total Especial / Contado'],
+ ['recuperaciones','Recuperaciones 5%'],['total','TOTAL COMISIÓN ASESOR']
+];
+function advisorCommissionView(){
+ if(!window.AmorRemote?.admin)return '<p class="empty">Consulta exclusiva del administrador.</p>';
+ const closed=ledger.groups.filter(g=>!g.open&&ledger.closings.some(c=>c.group===g.id));
+ const result=advisorCommissionResult;
+ const group=result&&closed.find(g=>g.id===result.group);
+ return '<section class="panel report-card"><form id="advisor-commission-form">'+
+ '<label>Grupo / corte<select name="group" required><option value="">Selecciona un corte cerrado</option>'+
+ closed.map(g=>'<option value="'+g.id+'" '+(g.id===group?.id?'selected':'')+'>'+esc(groupCaption(g))+' · '+esc(advisorCaption(ledger.advisors.find(a=>a.id===g.advisor)))+'</option>').join('')+
+ '</select></label><div class="dialog-actions"><button class="button primary" type="submit">Consultar</button></div><p class="management-error" role="alert"></p></form></section>'+
+ (group?'<section class="panel report-card"><h2>'+esc(groupCaption(group))+'</h2><dl class="calculation">'+advisorCommissionLabels.map(([key,label])=>'<div'+(key==='total'?' class="summary-total summary-total-primary"':'')+'><dt>'+label+'</dt><dd class="money">'+mxn(result.data[key])+'</dd></div>').join('')+
+ '</dl><div class="dialog-actions"><button class="button secondary" type="button" data-private-commission-download>Descargar Excel</button><button class="button secondary" type="button" data-private-commission-pdf>Descargar PDF</button></div></section>':'');
+}
+document.addEventListener('submit',async event=>{
+ const form=event.target;
+ if(form.id!=='advisor-commission-form')return;
+ event.preventDefault();
+ if(!window.AmorRemote?.admin)return;
+ const button=form.querySelector('button'),group=Number(new FormData(form).get('group'));
+ if(button.disabled||!group)return;
+ button.disabled=true;
+ try{
+  const data=await window.AmorRemote.advisorCommission(group);
+  if(!window.AmorRemote?.admin||adminTab!=='advisorCommission'||!form.isConnected)return;
+  advisorCommissionResult={group,data};render();
+ }catch(error){form.querySelector('.management-error').textContent=error.message;}
+ finally{button.disabled=false;}
+});
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-private-commission-download]');
+ if(!button||!window.AmorRemote?.admin||!advisorCommissionResult)return;
+ const result=advisorCommissionResult,group=ledger.groups.find(g=>g.id===result.group);
+ if(!group)return;
+ button.disabled=true;
+ try{
+  const ExcelJS=await AmorImport.loadExcel(),book=new ExcelJS.Workbook(),sheet=book.addWorksheet('Comisión asesor');
+  sheet.addRow(['COMISIÓN DEL ASESOR',groupCaption(group)]);
+  sheet.addRow(['Asesor',advisorCaption(ledger.advisors.find(a=>a.id===group.advisor))]);
+  for(const [key,label] of advisorCommissionLabels)sheet.addRow([label,result.data[key]]).getCell(2).numFmt='#,##0.00;[Red](#,##0.00)';
+  sheet.getColumn(1).width=48;sheet.getColumn(2).width=30;
+  const blob=new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  if(window.AmorRemote?.admin&&advisorCommissionResult===result)downloadSicarFile(blob,'Comision_asesor_corte_'+group.id+'.xlsx');
+ }catch(error){toast(error.message);}finally{button.disabled=false;}
+});
+
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-private-commission-pdf]');
+ if(!button||!window.AmorRemote?.admin||!advisorCommissionResult)return;
+ const result=advisorCommissionResult,group=ledger.groups.find(g=>g.id===result.group);
+ if(!group)return;
+ button.disabled=true;
+ try{
+  const PDF=await loadSicarPdf(),doc=new PDF({unit:'pt',format:'a4'});
+  doc.setFont('helvetica','bold').setFontSize(18);doc.text('COMISIÓN DEL ASESOR',36,45);
+  doc.setFont('helvetica','normal').setFontSize(11);
+  doc.text(doc.splitTextToSize(groupCaption(group)+' · '+advisorCaption(ledger.advisors.find(a=>a.id===group.advisor)),520),36,68);
+  let y=100;
+  for(const [key,label] of advisorCommissionLabels){
+   doc.setFont('helvetica',key==='total'?'bold':'normal');
+   doc.text(label,36,y);doc.text(mxn(result.data[key]),555,y,{align:'right'});y+=24;
+  }
+  if(window.AmorRemote?.admin&&advisorCommissionResult===result)downloadSicarFile(doc.output('blob'),'Comision_asesor_corte_'+group.id+'.pdf');
+ }catch(error){toast(error.message);}finally{button.disabled=false;}
 });

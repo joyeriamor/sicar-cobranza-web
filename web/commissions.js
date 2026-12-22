@@ -44,7 +44,8 @@ function commissionRows(){
 function visibleCommissions(filters,history,groupId){
  const query=filters.query.trim().toLocaleLowerCase('es-MX');
  return commissionRows().filter(c=>{
-  if(c.paid!==history)return false;
+  if(c.paid!==history||!canViewWorkGroup(c.group))return false;
+  if(operatorWorkspace()&&!history&&filters.arrears&&ledger.groups.find(g=>g.id===c.group)?.advisor!==ledger.groups.find(g=>g.id===groupId)?.advisor)return false;
   if(!history&&(filters.arrears?c.group===groupId:c.group!==groupId))return false;
   if(filters.group&&String(c.group)!==filters.group)return false;
   if(query&&![c.name,c.folio,history?c.groupName:''].some(value=>value.toLocaleLowerCase('es-MX').includes(query)))return false;
@@ -70,7 +71,7 @@ function commissionDisplayAmount(c){
 function commissionOptions(filters,history,group){
  if(!history&&!filters.arrears)return `<option value="">ACTUAL - ${esc(group?.name||'Sin grupo')}</option>`;
  const paidGroups=new Set(ledger.commissions.filter(c=>c.paid).map(c=>c.group));
- const groups=ledger.groups.filter(g=>history?paidGroups.has(g.id):g.id!==group?.id)
+ const groups=workGroups().filter(g=>history?paidGroups.has(g.id):g.id!==group?.id&&(!operatorWorkspace()||g.advisor===group?.advisor))
   .sort((a,b)=>a.name.localeCompare(b.name,'es-MX'));
  return `<option value="">${history?'TODOS LOS GRUPOS':'TODOS LOS GRUPOS ANTERIORES'}</option>`
   +groups.map(g=>`<option value="${g.id}" ${filters.group===String(g.id)?'selected':''}>${esc(history?g.id+' - '+g.name:groupCaption(g))}</option>`).join('');

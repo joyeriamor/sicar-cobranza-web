@@ -395,7 +395,7 @@ test('El alta de grupo solo presenta nombre y asesor',()=>{
 
 test('Solo el administrador ve el formulario para renombrar un grupo abierto',()=>{
  const a=start();
- a.run("window.AmorRemote={live:true,admin:false};page='grupos';render()");
+ a.run("window.AmorRemote={live:true,admin:false};workAdvisorId='demo-advisor';page='grupos';render()");
  const operatorView=a.node('main').innerHTML;
  assert.doesNotMatch(operatorView,/RENOMBRAR|data-command="group.rename"/);
  assert.match(operatorView,/data-cut="1"/);
@@ -424,7 +424,7 @@ test('El inicio del operador pide asesor y solo ofrece sus grupos abiertos',()=>
  assert.equal(a.node('work-dialog').open,false);
  assert.match(a.node('work-context').innerHTML,/Cosoleacaque/);
  assert.match(a.node('main').innerHTML,/id="sales-import"/);
- assert.match(a.node('main').innerHTML,/name="group" value="3"/);
+ assert.match(a.node('main').innerHTML,/Asesor<input readonly value="Asesor de demostración"/);
 });
 
 test('Entrar sin grupo conserva el asesor y permite consultar cortes',()=>{
@@ -455,4 +455,70 @@ test('Excel y PDF se habilitan en la confirmación y se conservan en el corte gu
  const reopened=start(a.storage);
  reopened.run("page='arqueos';cutGroup=2;render()");
  assert.match(reopened.node('main').innerHTML,/data-export-cut="2"/);
+});
+
+
+test('Los módulos de trabajo solo muestran registros del asesor elegido',()=>{
+ const a=start();
+ a.run(`window.AmorRemote={live:true,admin:false};
+  ledger.advisors.push({id:'otro',name:'OTRO ASESOR'});
+  ledger.groups[1].advisor='otro';ledger.groups[1].name='CORTE AJENO';
+  Object.assign(sales[0],{advisor:'demo-advisor',date:'2026-12-01'});
+  Object.assign(sales[1],{advisor:'otro',name:'CLIENTE AJENO',date:'2026-12-01'});
+  ledger.differences=[{group:1,name:'Propio',tipo:'Garantía',amount:50,paid:0,difference:-50,date:'2026-12-08'},
+                      {group:2,name:'CLIENTE AJENO',tipo:'Garantía',amount:900,paid:0,difference:-900,date:'2026-12-08'}];
+  ledger.payments=[{group:1,sale:1,amount:100,date:'2026-12-08',method:'Efectivo'},{group:2,sale:2,amount:900,date:'2026-12-08',method:'Efectivo'}];
+  payments=ledger.payments;
+  ledger.commissions=[{id:'1',group:1,paid:true,amount:20,date:'2026-12-08',paidAt:'2026-12-08',name:'Propio',folio:'P1'},
+                      {id:'2',group:2,paid:true,amount:900,date:'2026-12-08',paidAt:'2026-12-08',name:'CLIENTE AJENO',folio:'A1'}];
+  setWorkspace('demo-advisor',1);
+  var dashboard=monthlyOverview(new Date('2026-12-22T12:00:00Z'));
+ `);
+ assert.equal(a.run('dashboard.collected'),100);
+ assert.equal(a.run('dashboard.guarantees'),50);
+ assert.equal(a.run('dashboard.commissions'),20);
+ for(const view of ['groupsView()','auxiliaryView()','abonos()','bonosView()','cutView()','routes()','filterBar()']){
+  assert.doesNotMatch(a.run(view),/CORTE AJENO|CLIENTE AJENO/);
+ }
+ assert.equal(a.run("visibleCommissions({query:'',group:'',from:'2026-12-01',to:'2026-12-31'},true,null).length"),1);
+ a.run("setWorkspace('demo-advisor');page='importar';render()");
+ assert.match(a.node('main').innerHTML,/id="sales-import"/);
+ assert.equal(a.run('workGroup()'),undefined);
+});
+
+test('El corte incluye atrasadas sin pagar sin cambiar la plantilla y Promotora 50% va en especial',()=>{
+ const a=start();
+ a.run(`ledger.operations=[{sale:1,group:1,tipo:'Promotora 50%',pagoCliente:500,saldo:0}];
+  ledger.overdue=[{id:'1',group:1,name:'Atrasada sin pago',folio:'A1',amount:150,paid:false}];
+  var rowsCut=buildCutExport(ledger.groups[0]);`);
+ assert.equal(a.run("rowsCut.find(r=>r.kind==='detail').values.L"),500);
+ assert.equal(a.run("rowsCut.find(r=>r.kind==='detail').values.I"),0);
+ assert.equal(a.run("rowsCut.find(r=>r.values.D==='Atrasada sin pago').values.J"),150);
+ assert.equal(a.run("rowsCut.find(r=>r.values.D==='Atrasada sin pago').values.L"),'Pendiente de pago');
+ assert.equal(a.run("rowsCut.find(r=>r.values.D==='COMISIONES PAGADAS').values.Q"),0);
+ assert.equal(a.run("AmorWorkflow.summary(ledger,1).total"),350);
+ assert.equal(a.run('cutColumns.length'),19);
+});
+
+test('No llegó conserva su corte histórico sin asignar todos los folios',()=>{
+ const a=start();
+ a.run(`ledger.groups[0].open=false;ledger.groups[0].closedAt='2026-12-08';
+  ledger.absences=[{group:1,sale:1,balance:1800}];var r=reportRows('general');`);
+ assert.equal(a.run('r[0].state'),'No llegó');
+ assert.equal(a.run('r[0].cut'),'cerrado');
+ assert.equal(a.run('r[0].cells[2]'),'');
+ assert.match(a.run('r[0].cells.at(-1)'),/Minatitlán Centro/);
+ assert.equal(a.run('r[1].cut'),'pendiente');
+});
+
+test('Consulta de cobranza admite fecha de venta, modalidad, sin registro y devolución total',()=>{
+ const a=start();
+ a.run(`Object.assign(sales[0],{date:'2026-11-01'});
+  Object.assign(sales[1],{date:'2026-11-02'});
+  ledger.operations=[{sale:1,group:1,tipo:'Especial',date:'2026-12-08',nota:sales[0].amount,pagoCliente:0,saldo:0,comisionPromotora:0}];
+  Object.assign(reportState,{kind:'cobros',from:'2026-11-01',to:'2026-11-30'});`);
+ assert.equal(a.run('selectReports().length'),2);
+ assert.equal(a.run("reportState.concept='Especial';selectReports()[0].state"),'Dev. Todo');
+ assert.equal(a.run("reportState.dateBasis='registro';selectReports().length"),0);
+ assert.equal(a.run("reportState.dateBasis='venta';reportState.concept='';reportState.status='Sin registro';selectReports().length"),1);
 });

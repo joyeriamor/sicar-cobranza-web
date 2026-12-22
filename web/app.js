@@ -9,7 +9,8 @@ let sales=names.map((name,i)=>({id:i+1,name,folio:`V-${String(1042+i).padStart(5
 initializeWorkflow();
 let payments=ledger.payments;
 let page='resumen',query='',routeFilter='',statusFilter='';
-let collectionFrom='',collectionTo='';
+let collectionFrom='',collectionTo='',collectionPage=1;
+const collectionPageSize=100;
 const mxn=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2}).format(n);
 const summaryTotal=(label,amount,primary=false)=>`<div class="summary-total${primary?' summary-total-primary':''}"><span class="total-label">${label}</span><strong class="total-amount money">${mxn(amount)}</strong></div>`;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,14 +32,14 @@ const liveMode=()=>!!window.AmorRemote?.live;
 const withinCollectionDates=s=>page!=='cobranza'||(!collectionFrom&&!collectionTo)||
   (s.date&&(!collectionFrom||s.date>=collectionFrom)&&(!collectionTo||s.date<=collectionTo));
 const filtered=()=>workSales().filter(s=>(!query||normalize(s.name+' '+s.folio).includes(normalize(query)))&&(routeFilter===''||s.route===Number(routeFilter))&&(!statusFilter||status(s)===statusFilter)&&withinCollectionDates(s));
-const totalBalance=()=>sales.reduce((a,s)=>a+balance(s),0);
-const totalPaid=()=>sales.reduce((a,s)=>a+paid(s),0);
+const totalBalance=()=>workSales().reduce((a,s)=>a+balance(s),0);
+const totalPaid=()=>workSales().reduce((a,s)=>a+paid(s),0);
 const button=(label,action,style='primary')=>`<button class="button ${style}" data-action="${action}">${label}</button>`;
 const head=(title,description,actions='')=>`<section class="page-top"><div><p class="eyebrow">TU OPERACIÓN, CON CLARIDAD</p><h1>${title}</h1><p class="subtitle">${description}</p></div><div class="page-actions">${actions}</div></section>`;
 function stats(){return `<div class="stats">${[
-['Cobranza registrada',mxn(totalPaid()),'cobranza','Importes acumulados',liveMode()?'en Supabase':'en esta demostración'],['Saldo por cobrar',mxn(totalBalance()),'ventas',sales.filter(s=>balance(s)>0).length+' ventas','con saldo pendiente'],['Rutas de operación',String(ledger.groups.length),'rutas','Una vista central','para todas tus rutas'],[liveMode()?'Movimientos de abonos':'Abonos de prueba',String(payments.length).padStart(2,'0'),'abonos',liveMode()?'Historial de cobranza':'Guardado local',liveMode()?'en Supabase':'en este navegador']
+['Cobranza registrada',mxn(totalPaid()),'cobranza','Importes acumulados',liveMode()?'en Supabase':'en esta demostración'],['Saldo por cobrar',mxn(totalBalance()),'ventas',workSales().filter(s=>balance(s)>0).length+' ventas','con saldo pendiente'],['Rutas de operación',String(workGroups().length),'rutas','Una vista central','para todas tus rutas'],[liveMode()?'Movimientos de abonos':'Abonos de prueba',String(workEntries(payments).length).padStart(2,'0'),'abonos',liveMode()?'Historial de cobranza':'Guardado local',liveMode()?'en Supabase':'en este navegador']
 ].map(([name,value,icon,note,detail])=>`<article class="stat"><div class="stat-top">${name}<span class="stat-icon">${svg(icon)}</span></div><div class="stat-value money">${value}</div><div class="stat-note"><strong>${note}</strong> ${detail}</div></article>`).join('')}</div>`;}
-function filterBar(){return `<div class="filters"><div class="search"><span>⌕</span><input id="search" aria-label="Buscar cliente o folio" placeholder="Buscar cliente o folio…" value="${esc(query)}"></div><select id="route-filter" aria-label="Filtrar por ruta"><option value="">Todas las rutas</option>${routeNames.map((r,i)=>`<option value="${i}" ${routeFilter===String(i)?'selected':''}>${esc(r)}</option>`).join('')}</select><select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${['Pendiente','No llegó','Con abonos','Liquidado','Cancelado'].map(s=>`<option value="${s}" ${statusFilter===s?'selected':''}>${s}</option>`).join('')}</select></div>`;}
+function filterBar(){return `<div class="filters"><div class="search"><span>⌕</span><input id="search" aria-label="Buscar cliente o folio" placeholder="Buscar cliente o folio…" value="${esc(query)}"></div><select id="route-filter" aria-label="Filtrar por ruta"><option value="">Todas las rutas</option>${routeNames.map((r,i)=>canViewWorkGroup(ledger.groups[i]?.id)?`<option value="${i}" ${routeFilter===String(i)?'selected':''}>${esc(r)}</option>`:'').join('')}</select><select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${['Pendiente','No llegó','Con abonos','Liquidado','Cancelado'].map(s=>`<option value="${s}" ${statusFilter===s?'selected':''}>${s}</option>`).join('')}</select></div>`;}
 function collectionDateFilter(){
  return `<form id="collection-dates" class="collection-dates">
   <fieldset><legend>Fecha de venta</legend>
@@ -61,7 +62,7 @@ function updateCollectionDates(from,to){
  error.textContent='';
  collectionFrom=from;
  collectionTo=to;
- refreshTable();
+ collectionPage=1;refreshTable();
 }
 const absenceInGroup=(sale,group)=>ledger.absences.some(a=>a.sale===sale.id&&a.group===group);
 function attendanceGroup(sale){
@@ -74,6 +75,7 @@ function saleActions(sale){
  const collect=`<button class="table-action" data-pay="${sale.id}">${operation?'Ver cobro ↗':'Registrar cobro ↗'}</button>`;
  if(page!=='cobranza')return collect;
  const actions=[collect];
+ if(operation||ledger.payments.some(p=>p.sale===sale.id))actions.push(`<button class="table-action" data-folio-history="${sale.id}">Historial de abonos</button>`);
  if(canCorrectOperation(operation))actions.push(`<button class="table-action" data-edit-cobro="${sale.id}">Modificar cobro</button>`);
  const group=balance(sale)>0&&attendanceGroup(sale);
  if(group){
@@ -120,8 +122,8 @@ function monthlyOverview(now=new Date()){
  }
  const saleDates=new Map(sales.map(s=>[s.id,s.date]));
  const salesWithPayments=new Set(ledger.payments.map(p=>p.sale));
- const cashMovements=[...ledger.payments];
- for(const operation of ledger.operations){
+ const cashMovements=[...workEntries(ledger.payments)];
+ for(const operation of workEntries(ledger.operations)){
   if(!AmorRules.informativos.includes(operation.tipo)&&!salesWithPayments.has(operation.sale)&&operation.pagoCliente){
    cashMovements.push({sale:operation.sale,amount:operation.pagoCliente,date:operation.date});
   }
@@ -137,12 +139,12 @@ function monthlyOverview(now=new Date()){
   weeks.find(week=>day<=week.end).cents+=amount;
  }
  const guaranteeEntries=[
-  ...ledger.differences.filter(d=>normalize(d.tipo)==='garantia').map(d=>({date:d.date,amount:d.amount})),
-  ...ledger.operations.filter(o=>normalize(o.tipo)==='garantia').map(o=>({date:o.date,amount:o.pagoCliente}))
+  ...workEntries(ledger.differences).filter(d=>normalize(d.tipo)==='garantia').map(d=>({date:d.date,amount:d.amount})),
+  ...workEntries(ledger.operations).filter(o=>normalize(o.tipo)==='garantia').map(o=>({date:o.date,amount:o.pagoCliente}))
  ].filter(entry=>inMonth(reportDate(entry.date)));
  const guarantees=guaranteeEntries.reduce((sum,entry)=>sum+cents(entry.amount),0)/100;
- const paidRows=reportRows('pagadas').filter(row=>inMonth(row.date));
- const closed=ledger.groups.filter(g=>inMonth(reportDate(g.closedAt)))
+ const paidRows=reportRows('pagadas').filter(row=>canViewWorkGroup(row.group)&&inMonth(row.date));
+ const closed=workGroups().filter(g=>inMonth(reportDate(g.closedAt)))
   .sort((a,b)=>Date.parse(b.closedAt)-Date.parse(a.closedAt)||b.id-a.id);
  return {from,to,collected:collected/100,previousSales:previousSales/100,weeks,guarantees,
   guaranteeCount:guaranteeEntries.length,commissions:totalPaidCommissions(paidRows),commissionCount:paidRows.length,closed};
@@ -182,13 +184,20 @@ function overview(now=new Date()){
     </section>
    </div>`;
 }
-function routes(){return head('Tus rutas','Tus grupos, una sola vista. Elige una para consultar sus ventas.')+`<div class="route-grid">${routeNames.map((r,i)=>{const list=sales.filter(s=>s.route===i);return `<article class="panel route-card"><div class="route-card-top"><span class="eyebrow">${esc(routeTitle(i))}</span><span class="pill gray">${liveMode()?(ledger.groups[i]?.open?'Abierto':'Cerrado'):'Demostración'}</span></div><h3>${esc(r)}</h3><p class="muted">Ventas y seguimiento de cobranza</p><div class="route-summary"><span>Ventas<strong>${list.length}</strong></span><span>Saldo pendiente<strong class="money">${mxn(list.reduce((a,s)=>a+balance(s),0))}</strong></span></div><button class="button secondary" data-route="${i}">Ver cobranza de la ruta <span>↗</span></button></article>`;}).join('')}</div>`;}
+function routes(){return head('Tus rutas','Tus grupos, una sola vista. Elige una para consultar sus ventas.')+`<div class="route-grid">${routeNames.map((r,i)=>{if(!canViewWorkGroup(ledger.groups[i]?.id))return '';const list=workSales().filter(s=>s.route===i);return `<article class="panel route-card"><div class="route-card-top"><span class="eyebrow">${esc(routeTitle(i))}</span><span class="pill gray">${liveMode()?(ledger.groups[i]?.open?'Abierto':'Cerrado'):'Demostración'}</span></div><h3>${esc(r)}</h3><p class="muted">Ventas y seguimiento de cobranza</p><div class="route-summary"><span>Ventas<strong>${list.length}</strong></span><span>Saldo pendiente<strong class="money">${mxn(list.reduce((a,s)=>a+balance(s),0))}</strong></span></div><button class="button secondary" data-route="${i}">Ver cobranza de la ruta <span>↗</span></button></article>`;}).join('')}</div>`;}
 const collectionCount=count=>`${count} ${count===1?'venta encontrada':'ventas encontradas'}`;
+function collectionPageView(list){
+ const pages=Math.max(1,Math.ceil(list.length/collectionPageSize));
+ collectionPage=Math.min(Math.max(1,collectionPage),pages);
+ const offset=(collectionPage-1)*collectionPageSize;
+ const visible=list.slice(offset,offset+collectionPageSize);
+ return table(visible)+(pages>1?`<div class="panel-foot"><button class="button secondary" data-collection-page="${collectionPage-1}" ${collectionPage===1?'disabled':''}>Anterior</button><span>${offset+1} a ${offset+visible.length} de ${list.length}</span><button class="button secondary" data-collection-page="${collectionPage+1}" ${collectionPage===pages?'disabled':''}>Siguiente</button></div>`:'');
+}
 function collection(){
  const list=filtered();
- return head('Seguimiento de cobranza',liveMode()?'Busca una venta, consulta su saldo y registra cobros y abonos.':'Busca una venta, consulta su saldo y registra cobros y abonos de prueba.',button('↓ Exportar vista','export','secondary')+button('<span>＋</span> Registrar cobro','payment'))+stats()+`<section class="panel standalone-table">${filterBar()}${collectionDateFilter()}<div id="table-container">${table(list)}</div><div class="panel-foot"><span id="row-count">${collectionCount(list.length)}</span><span>${liveMode()?'Importes':'Datos de ejemplo'} · MXN</span></div></section>`;
+ return head('Seguimiento de cobranza',liveMode()?'Busca una venta, consulta su saldo y registra cobros y abonos.':'Busca una venta, consulta su saldo y registra cobros y abonos de prueba.',button('↓ Exportar vista','export','secondary')+button('<span>＋</span> Registrar cobro','payment'))+stats()+`<section class="panel standalone-table">${filterBar()}${collectionDateFilter()}<div id="table-container">${collectionPageView(list)}</div><div class="panel-foot"><span id="row-count">${collectionCount(list.length)}</span><span>${liveMode()?'Importes':'Datos de ejemplo'} · MXN</span></div></section>`;
 }
-function abonos(){return head('Historial de abonos',liveMode()?'Abonos y ajustes de tus grupos disponibles.':'Los movimientos de prueba que has registrado en este navegador.',button('<span>＋</span> Registrar cobro','payment'))+`<section class="panel"><div class="panel-head"><h2>Movimientos registrados</h2><span class="muted">${payments.length} abonos</span></div><div class="table-scroll"><table><thead><tr><th>CLIENTE</th><th>FECHA</th><th>IMPORTE</th><th>FORMA DE PAGO</th><th>OBSERVACIONES</th></tr></thead><tbody>${[...payments].reverse().map(p=>`<tr><td><strong>${esc(sales.find(s=>s.id===p.sale)?.name||'Venta no disponible')}</strong></td><td>${esc(new Date(p.date).toLocaleString('es-MX'))}</td><td>${mxn(p.amount)}</td><td>${p.correction?'Corrección · ':''}${esc(p.method)}</td><td>${esc(p.notes||'—')}</td></tr>`).join('')}</tbody></table></div>${payments.length?'':'<div class="empty">Aún no hay abonos registrados.</div>'}</section>`;}
+function abonos(){const entries=workEntries(payments);return head('Historial de abonos',liveMode()?'Abonos y ajustes de tus grupos disponibles.':'Los movimientos de prueba que has registrado en este navegador.',button('<span>＋</span> Registrar cobro','payment'))+`<section class="panel"><div class="panel-head"><h2>Movimientos registrados</h2><span class="muted">${entries.length} abonos</span></div><div class="table-scroll"><table><thead><tr><th>CLIENTE</th><th>FECHA</th><th>IMPORTE</th><th>FORMA DE PAGO</th><th>OBSERVACIONES</th></tr></thead><tbody>${[...entries].reverse().map(p=>`<tr><td><strong>${esc(sales.find(s=>s.id===p.sale)?.name||'Venta no disponible')}</strong></td><td>${esc(new Date(p.date).toLocaleString('es-MX'))}</td><td>${mxn(p.amount)}</td><td>${p.correction?'Corrección · ':''}${esc(p.method)}</td><td>${esc(p.notes||'—')}</td></tr>`).join('')}</tbody></table></div>${entries.length?'':'<div class="empty">Aún no hay abonos registrados.</div>'}</section>`;}
 function reports(){if(liveMode())return detailedReportsView();return head('Reportes claros, mejores decisiones.','Descarga la información de demostración para revisar ventas y abonos.')+`<div class="report-grid">${[['Ventas y saldos','Todas las ventas de ejemplo con importes, abonos y saldo pendiente.','export'],['Abonos registrados','Los abonos de prueba capturados en este navegador.','export-payments'],['Resumen por ruta','Totales de venta, cobranza y saldo para cada uno de tus grupos.','export-routes']].map(([title,desc,action])=>`<article class="panel report-card"><p class="eyebrow">ARCHIVO CSV · EXCEL</p><h2>${title}</h2><p class="muted">${desc}</p>${button('↓ Descargar reporte',action,'secondary')}</article>`).join('')}</div>`;}
 function settings(){
  const text=liveMode()?'Sesión en SICAR Cobranza.':'Los movimientos de prueba se guardan en este navegador.';
@@ -231,11 +240,15 @@ function render(){
  if(!availableSection(page))page='resumen';
  renderWorkspace();
  document.getElementById('breadcrumb').textContent=sections[page];
- document.getElementById('nav').innerHTML=Object.entries(sections).filter(([key])=>availableSection(key)).map(([key,title])=>`<a href="#${key}" class="${page===key?'active':''}" ${page===key?'aria-current="page"':''}>${svg(key)}${title}${key==='rutas'?`<span class="nav-count">${ledger.groups.length}</span>`:''}</a>`).join('');
+ document.getElementById('nav').innerHTML=Object.entries(sections).filter(([key])=>availableSection(key)).map(([key,title])=>`<a href="#${key}" class="${page===key?'active':''}" ${page===key?'aria-current="page"':''}>${svg(key)}${title}${key==='rutas'?`<span class="nav-count">${workGroups().length}</span>`:''}</a>`).join('');
  const views={resumen:overview,rutas:routes,grupos:groupsView,movimientos:auxiliaryView,cobranza:collection,abonos,comisiones:fullCommissionsView,bonos:bonosView,arqueos:cutView,reportes:reports,auditoria:auditView,configuracion:settings};
  document.getElementById('main').innerHTML=page==='importar'?importView():page==='usuarios'?administrationView():views[page]();
 }
-function refreshTable(){const list=filtered();document.getElementById('table-container').innerHTML=table(list);document.getElementById('row-count').textContent=collectionCount(list.length);}
+function refreshTable(){const list=filtered();document.getElementById('table-container').innerHTML=collectionPageView(list);document.getElementById('row-count').textContent=collectionCount(list.length);}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-collection-page]');
+ if(button&&!button.disabled){collectionPage=Number(button.dataset.collectionPage);refreshTable();}
+});
 function navigate(){
  const previous=page,hash=location.hash.slice(1).split('?')[0];
  const next=({ventas:'cobranza',nuevaVenta:'cobranza','comisiones-pagadas':'reportes'})[hash]||hash;
@@ -250,7 +263,7 @@ function toast(msg){const el=document.getElementById('toast');el.textContent=msg
 function openPayment(id){openOperation(id);}
 function csv(filename,rows){const protect=v=>typeof v==='string'&&/^(?:[\t\r\n]|\s*[=+\-@])/.test(v)?"'"+v:v;const content='\uFEFF'+rows.map(row=>row.map(value=>'"'+String(protect(value??'')).replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8;'}));const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast(liveMode()?'Reporte descargado.':'Reporte de demostración descargado.');}
 function exportSales(){csv(liveMode()?'SICAR_ventas.csv':'AMOR_ventas_DEMO.csv',[['Folio','Cliente','Ruta','Venta','Modalidad','Nota crédito','Ganancia vendedora','Ajuste','Comisión promotora','Abonado','Saldo','Estado','Fecha de cancelación'],...filtered().map(s=>[s.folio,s.name,routeLabel(s),s.amount,operationFor(s)?.tipo||'',operationFor(s)?.nota||0,operationFor(s)?.gananciaVendedora||0,operationFor(s)?.ajuste||0,operationFor(s)?.comisionPromotora||0,paid(s),balance(s),status(s),s.cancelledOn||''])]);}
-document.addEventListener('click',event=>{const pay=event.target.closest('[data-pay]');if(pay){openPayment(pay.dataset.pay);return;}const route=event.target.closest('[data-route]');if(route){event.preventDefault();routeFilter=route.dataset.route;query='';statusFilter='';if(location.hash==='#cobranza'){page='cobranza';render();}else location.hash='cobranza';return;}const action=event.target.closest('[data-action]')?.dataset.action;if(action==='payment')openPayment();if(action==='rutas')location.hash='rutas';if(action==='export')exportSales();if(action==='export-payments')csv('AMOR_abonos_DEMO.csv',[['Folio','Cliente','Fecha','Monto','Forma','Observaciones'],...payments.map(p=>{const s=sales.find(s=>s.id===p.sale);return [s.folio,s.name,p.date,p.amount,p.method,p.notes];})]);if(action==='export-routes')csv('AMOR_rutas_DEMO.csv',[['Ruta','Ventas','Total vendido','Total abonado','Saldo'],...routeNames.map((r,i)=>{const list=sales.filter(s=>s.route===i);return [r,list.length,list.reduce((a,s)=>a+s.amount,0),list.reduce((a,s)=>a+paid(s),0),list.reduce((a,s)=>a+balance(s),0)];})]);if(action==='refresh'&&liveMode())window.AmorRemote.refresh().then(()=>toast('Datos actualizados.')).catch(error=>toast(error.message));if(action==='reset'&&!liveMode()&&confirm('¿Borrar los cobros, abonos y comisiones de demostración de este navegador?')){try{saveLedger({...ledger,operations:[],payments:[],commissions:[],differences:[],recoveries:[],enrollments:[],overdue:[],closings:[],audit:[],commands:[],groups:ledger.groups.map(g=>({...g,open:true,closedAt:null}))});render();toast('Demostración restablecida.');}catch{toast('No se pudo restablecer el almacenamiento.');}}});
+document.addEventListener('click',event=>{const pay=event.target.closest('[data-pay]');if(pay){openPayment(pay.dataset.pay);return;}const route=event.target.closest('[data-route]');if(route){if(!canViewWorkGroup(ledger.groups[Number(route.dataset.route)]?.id))return;event.preventDefault();routeFilter=route.dataset.route;collectionPage=1;query='';statusFilter='';if(location.hash==='#cobranza'){page='cobranza';render();}else location.hash='cobranza';return;}const action=event.target.closest('[data-action]')?.dataset.action;if(action==='payment')openPayment();if(action==='rutas')location.hash='rutas';if(action==='export')exportSales();if(action==='export-payments')csv('AMOR_abonos_DEMO.csv',[['Folio','Cliente','Fecha','Monto','Forma','Observaciones'],...payments.map(p=>{const s=sales.find(s=>s.id===p.sale);return [s.folio,s.name,p.date,p.amount,p.method,p.notes];})]);if(action==='export-routes')csv('AMOR_rutas_DEMO.csv',[['Ruta','Ventas','Total vendido','Total abonado','Saldo'],...routeNames.map((r,i)=>{const list=sales.filter(s=>s.route===i);return [r,list.length,list.reduce((a,s)=>a+s.amount,0),list.reduce((a,s)=>a+paid(s),0),list.reduce((a,s)=>a+balance(s),0)];})]);if(action==='refresh'&&liveMode())window.AmorRemote.refresh().then(()=>toast('Datos actualizados.')).catch(error=>toast(error.message));if(action==='reset'&&!liveMode()&&confirm('¿Borrar los cobros, abonos y comisiones de demostración de este navegador?')){try{saveLedger({...ledger,operations:[],payments:[],commissions:[],differences:[],recoveries:[],enrollments:[],overdue:[],closings:[],audit:[],commands:[],groups:ledger.groups.map(g=>({...g,open:true,closedAt:null}))});render();toast('Demostración restablecida.');}catch{toast('No se pudo restablecer el almacenamiento.');}}});
 document.addEventListener('submit',event=>{
  if(event.target.id!=='collection-dates')return;
  event.preventDefault();
@@ -265,8 +278,8 @@ document.addEventListener('reset',event=>{
  to.value='';
  updateCollectionDates('','');
 });
-document.addEventListener('input',event=>{if(event.target.id==='search'){query=event.target.value;refreshTable();}});
-document.addEventListener('change',event=>{if(event.target.id==='route-filter'){routeFilter=event.target.value;refreshTable();}if(event.target.id==='status-filter'){statusFilter=event.target.value;refreshTable();}});
+document.addEventListener('input',event=>{if(event.target.id==='search'){query=event.target.value;collectionPage=1;refreshTable();}});
+document.addEventListener('change',event=>{if(event.target.id==='route-filter'){routeFilter=event.target.value;collectionPage=1;refreshTable();}if(event.target.id==='status-filter'){statusFilter=event.target.value;collectionPage=1;refreshTable();}});
 document.getElementById('menu').addEventListener('click',()=>document.body.classList.toggle('menu-open'));
 document.addEventListener('keydown',event=>{if(event.key==='Escape')document.body.classList.remove('menu-open');});
 window.addEventListener('hashchange',navigate);navigate();
