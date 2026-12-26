@@ -549,3 +549,25 @@ test('La bitácora distingue importación, cierre y pago de comisiones',()=>{
  assert.equal(a.run("auditLabel('pago_cliente')"),'Pago acumulado');
  assert.doesNotMatch(a.run("auditDetail({after:{observaciones:'<script>prueba</script>'}})"),/<script>/);
 });
+
+test('El grid de cobranza muestra el tipo registrado, también en cortes cerrados',()=>{
+ const a=start();
+ a.run(`page='cobranza';
+   ledger.groups[0].open=false;
+   ledger.groups[0].closedAt='2026-12-09T18:50:00Z';
+   ledger.operations=[
+    {sale:sales[0].id,group:ledger.groups[0].id,tipo:'Consigna',pagoCliente:1000,saldo:0},
+    {sale:sales[1].id,group:ledger.groups[0].id,tipo:'Especial',pagoCliente:500,saldo:0},
+    {sale:sales[2].id,group:ledger.groups[0].id,tipo:'Consigna/PXC',pagoCliente:100,saldo:200}
+   ];
+   sales[4].cancelledOn='2026-12-09';`);
+ const html=a.run('table(sales.slice(0,5))');
+ assert.match(html,/<th>TIPO<\/th><th>ESTADO<\/th>/);
+ const rows=html.match(/<tr><td>[\s\S]*?<\/tr>/g);
+ assert.equal(rows.length,5);
+ assert.match(rows[0],/<td class="collection-type">Consigna<\/td><td><span class="pill liquidado">Liquidado/);
+ assert.match(rows[1],/<td class="collection-type">Especial<\/td><td><span class="pill liquidado">Liquidado/);
+ assert.match(rows[2],/<td class="collection-type">Consigna\/PXC<\/td><td><span class="pill gray">Con abonos/);
+ assert.match(rows[3],/<td class="collection-type">—<\/td><td><span class="pill pendiente">Pendiente/);
+ assert.match(rows[4],/<td class="collection-type">—<\/td><td><span class="pill cancelled">Cancelado/);
+});
