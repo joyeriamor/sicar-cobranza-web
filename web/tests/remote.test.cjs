@@ -72,3 +72,29 @@ test('conserva la carga completa mientras la conexión no tenga la función nuev
   await remote.refresh();
   assert.deepEqual(calls,['sicar_estado_incremental','sicar_estado','sicar_estado']);
 });
+
+test('consulta la bitácora por acción, fechas y grupo, incluye nombre del autor y conserva paginación',async()=>{
+ const {remote,api}=setup(()=>({data:{blocks:initialBlocks,removed:[]}}));
+ await remote.activate(api,'admin',()=>true);
+ const calls=[];
+ const record={id:3,fecha:'2026-12-09T18:50:00Z',accion:'group.close',id_grupo:5,id_usuario:'actor-id',
+  antes:null,despues:{importe_corte:5000},autor:{nombre:'Ana Pérez',usuario:'ana'}};
+ const builder={
+  select(...args){calls.push(['select',...args]);return this},
+  eq(...args){calls.push(['eq',...args]);return this},
+  gte(...args){calls.push(['gte',...args]);return this},
+  lt(...args){calls.push(['lt',...args]);return this},
+  order(...args){calls.push(['order',...args]);return this},
+  range(...args){calls.push(['range',...args]);return Promise.resolve({data:[record],count:120})}
+ };
+ api.from=table=>{assert.equal(table,'auditoria');return builder;};
+ const result=await remote.auditPage({group:'5',action:'group.close',from:'2026-12-01',to:'2026-12-09',offset:100});
+ assert.equal(result.count,120);
+ assert.equal(result.entries[0].actorName,'Ana Pérez');
+ assert.equal(result.entries[0].actorUsername,'ana');
+ assert.match(calls[0][1],/autor:perfiles!auditoria_id_usuario_fkey/);
+ assert.ok(calls.some(c=>c.join('|')==='eq|accion|group.close'));
+ assert.ok(calls.some(c=>c.join('|')==='eq|id_grupo|5'));
+ assert.ok(calls.some(c=>c.join('|')==='range|100|199'));
+ assert.ok(calls.some(c=>c.join('|')==='lt|fecha|2026-12-10T06:00:00.000Z'));
+});

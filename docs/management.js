@@ -380,42 +380,170 @@ async function runManagementCommand(action,data){
  return commitCommand(action,data);
 }
 
-let auditQuery={group:'',from:'',to:'',offset:0},auditResult=null,auditRequest=0;
-function resetAuditPage(){auditResult=null;auditQuery={group:'',from:'',to:'',offset:0};auditRequest++;}
+// Translate the existing audit records without modifying the stored history.
+const auditActions=Object.freeze({
+ 'advisor.create':'Alta de asesor','advisor.route':'Cambio de ruta del asesor','admin.advisor.remove':'Eliminación de asesor',
+ 'group.create':'Apertura de corte','group.rename':'Cambio de nombre del grupo','group.close':'Cierre de corte',
+ 'group.assign':'Cambio de acceso al grupo','admin.group.reopen':'Reapertura de corte','admin.group.remove':'Eliminación de grupo',
+ 'admin.group.move':'Traslado de registro entre grupos','sale.create':'Registro de folio','sale.import':'Importación de reporte',
+ 'sale.attendance':'Registro de asistencia','cobro.guardar':'Registro de cobro','cobro.corregir':'Corrección de cobro',
+ 'commission.mark':'Marcación de comisión','commission.select':'Selección de comisión','commission.pay':'Pago de comisión',
+ 'commission.batch_select':'Selección de comisiones','commission.batch_pay':'Pago de comisiones',
+ 'difference.create':'Registro de diferencia','recovery.create':'Registro de recuperación','enrollment.create':'Registro de inscripción',
+ 'overdue.create':'Registro de comisión atrasada','overdue.pay':'Pago de comisión atrasada','bonus.register':'Registro de bono',
+ 'profile.bootstrap':'Activación del administrador','profile.create':'Alta de usuario','profile.set':'Cambio de permisos de usuario',
+ 'admin.tickets':'Cambio de configuración de tickets','admin.record.edit':'Corrección administrativa',
+ 'admin.record.delete':'Eliminación de registro','operation.reset':'Reinicio de datos de operación'
+});
+const auditLabels=Object.freeze({
+ cobranza:'Cobro',cobro:'Cobro',comision:'Comisión',comisiones:'Comisiones',abono:'Abono',movimiento:'Importe del movimiento',
+ nombre:'Nombre',cliente_nombre:'Cliente',usuario:'Usuario',rol:'Nivel de acceso',activo:'Cuenta activa',
+ folio:'Folio',folio_nota_credito:'Folio de nota de crédito',tipo:'Modalidad / tipo',concepto:'Concepto',
+ monto:'Importe',monto_neto:'Monto neto',monto_base:'Base del cobro',monto_consigna_mixta:'Consigna mixta',
+ monto_especial_mixta:'Especial mixto',nota_credito:'Nota de crédito',ganancia_vendedora:'Ganancia vendedora',
+ porcentaje_ganancia:'Porcentaje de ganancia',comision_promotora:'Comisión promotora',pago_cliente:'Pago acumulado',
+ saldo:'Saldo pendiente',ajuste:'Ajuste',pase_cambio:'Pase a cambio',es_dev_todo:'Devolución total',
+ observaciones:'Observaciones',pagada:'Pagada',preseleccionada:'Marcada para pago',pago_promotora:'Comisión pagada',
+ porcentaje:'Porcentaje',fecha_pago:'Fecha de pago',fecha_generacion:'Fecha de generación',fecha:'Fecha',
+ fecha_cancelacion:'Fecha de cancelación',cancelada_el:'Fecha de cancelación',forma_pago:'Forma de pago',
+ abierto:'Corte abierto',cerrado_en:'Fecha de cierre',efectivo:'Efectivo',deposito:'Depósito',importe_corte:'Importe del corte',
+ total_entregado:'Total entregado',total_gastos:'Total de gastos',diferencia:'Diferencia',resumen:'Resumen del corte',
+ cantidad:'Cantidad de registros',total:'Total',insertadas:'Folios nuevos',duplicadas:'Folios repetidos',
+ canceladas:'Folios cancelados',numero_ruta:'Número de ruta',no_llego:'No llegó',venta:'Folio',
+ grupo:'Grupo / corte',grupo_origen:'Grupo de origen',destino:'Grupo de destino',grupo_eliminado:'Grupo eliminado',
+ asesor:'Asesor',monto_otorgado:'Monto otorgado',pago:'Pago',total_deuda:'Total de deuda',
+ saldo_restante:'Saldo restante',monto_abono:'Importe del abono',costo:'Costo',mes:'Mes',
+ clave_bono:'Clave de bono',guardado:'Guardado',id_venta:'Folio',id_grupo:'Grupo / corte',
+ id_asesor:'Asesor',id_cobranza:'Folio del cobro',id_diferencia:'Folio de la diferencia',
+ es_correccion:'Corrección',cobro_movido:'Cobro trasladado',comision_espera_liquidacion:'Comisión en espera de liquidación'
+});
+const auditMoney=new Set(['movimiento','monto','monto_neto','monto_base','monto_consigna_mixta','monto_especial_mixta','nota_credito','ganancia_vendedora','comision_promotora','pago_cliente','saldo','ajuste','pase_cambio','efectivo','deposito','importe_corte','total_entregado','total_gastos','diferencia','total','monto_otorgado','pago','total_deuda','saldo_restante','monto_abono','costo']);
+const auditReferenceKeys=new Set(['id_venta','id_cobranza','id_diferencia','id_grupo','id_asesor']);
+const auditHidden=new Set(['id','id_usuario','id_operacion','version','creado_en','actualizado_en','cerrado_por','email','password','contraseña','token','comision_especial','comision20_manual']);
+const auditFind=(list,id)=>list.find(r=>String(r.id)===String(id));
+function auditLabel(key){return auditLabels[key]||key.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());}
+function auditGroup(id){const g=auditFind(ledger.groups,id);return g?g.name+' · corte #'+g.id:id?'Corte #'+id:'General';}
+function auditValue(key,value){
+ if(value===null||value===undefined)return '—';
+ if(typeof value==='boolean')return value?'Sí':'No';
+ if(key==='rol')return value==='admin'?'Administrador':value==='usuario'?'Usuario':String(value);
+ if(['id_venta','venta'].includes(key))return auditFind(ledger.sales,value)?.folio||'Folio no disponible';
+ if(key==='id_cobranza'){const o=auditFind(ledger.operations,value);return auditFind(ledger.sales,o?.sale)?.folio||'Folio no disponible';}
+ if(key==='id_diferencia')return auditFind(ledger.differences,value)?.folio||'Folio no disponible';
+ if(['id_grupo','grupo','grupo_origen','destino','grupo_eliminado'].includes(key))return auditGroup(value);
+ if(['asesor','id_asesor'].includes(key))return auditFind(ledger.advisors,value)?.name||'Asesor no disponible';
+ if(auditMoney.has(key)&&value!==''&&Number.isFinite(Number(value)))return mxn(Number(value));
+ if(['porcentaje','porcentaje_ganancia'].includes(key))return value+' %';
+ if(/^\d{4}-\d{2}-\d{2}T/.test(String(value)))return reportMoment(value);
+ if(/^\d{4}-\d{2}-\d{2}$/.test(String(value)))return String(value).split('-').reverse().join('/');
+ return String(value);
+}
+function auditFields(value,path=[],out=new Map()){
+ if(value&&typeof value==='object'){
+  if(Array.isArray(value))value.forEach((item,i)=>auditFields(item,[...path,String(i+1)],out));
+  else for(const [key,item] of Object.entries(value))if(!auditHidden.has(key)&&(!key.startsWith('id_')||auditReferenceKeys.has(key)))auditFields(item,[...path,key],out);
+ }else if(path.length&&value!==null&&value!==undefined){
+  const key=path[path.length-1];out.set(path.join('.'),{label:path.map(auditLabel).join(' · '),value:auditValue(key,value),raw:value});
+ }
+ return out;
+}
+function auditReference(a){
+ const d=a.after||{},b=a.before||{},c=d.cobranza||d.cobro||b.cobranza||b.cobro||d.abono||b.abono||d;
+ const commission=d.comision||b.comision||d;
+ const operation=auditFind(ledger.operations,commission.id_cobranza);
+ const sale=auditFind(ledger.sales,c.id_venta??d.venta??operation?.sale??b.id_venta);
+ const difference=auditFind(ledger.differences,commission.id_diferencia);
+ const folio=c.folio||sale?.folio||difference?.folio||d.folio||b.folio;
+ const client=c.cliente_nombre||commission.cliente_nombre||sale?.name||difference?.name||b.cliente_nombre;
+ return [folio?'Folio '+folio:'',client||''].filter(Boolean).join(' · ');
+}
+function auditSummary(a){
+ const d=a.after||{},b=a.before||{},c=d.cobranza||d.cobro||{},parts=[];
+ const ref=auditReference(a);if(ref)parts.push(ref);
+ const add=(name,value)=>{if(value!==undefined&&value!==null)parts.push(name+' '+mxn(Number(value)));};
+ switch(a.action){
+  case 'cobro.guardar':case 'cobro.corregir':
+   add('Movimiento:',d.movimiento);add('Pago acumulado:',c.pago_cliente);add('Saldo:',c.saldo);if(b.comision&&!d.comision)parts.push('Comisión retirada');else if(!b.comision&&d.comision)parts.push('Comisión generada');break;
+  case 'group.close':add('Importe del corte:',d.importe_corte);add('Total entregado:',d.total_entregado);break;
+  case 'commission.batch_pay':case 'commission.batch_select':
+   if(d.cantidad!=null)parts.push(d.cantidad+' comisiones');add('Total:',d.total);break;
+  case 'sale.import':
+   if(d.insertadas!=null)parts.push(d.insertadas+' nuevos · '+(d.duplicadas??0)+' repetidos · '+(d.canceladas??0)+' cancelados');break;
+  case 'group.rename':if(b.nombre&&d.nombre)parts.push(b.nombre+' → '+d.nombre);break;
+  case 'sale.attendance':if(d.no_llego!=null)parts.push(d.no_llego?'No llegó':'Asistencia restablecida');break;
+  case 'commission.mark':case 'commission.select':
+   if(d.preseleccionada!=null)parts.push(d.preseleccionada?'Marcada para pago':'Marca retirada');add('Importe:',d.monto);break;
+  default:if(!ref&&d.nombre)parts.push(d.nombre);add('Importe:',d.monto??d.monto_otorgado??d.monto_abono??d.costo);
+ }
+ return parts.join(' · ')||'Movimiento registrado';
+}
+function auditDetail(a){
+ // A closing stores a prior group and a subsequent cash reconciliation, not two versions of one object.
+ const before=a.action==='group.close'?new Map():auditFields(a.before),after=auditFields(a.after);
+ const keys=[...new Set([...before.keys(),...after.keys()])];
+ const changes=keys.filter(key=>!before.has(key)||!after.has(key)||before.get(key).raw!==after.get(key).raw);
+ if(!changes.length)return '<span class="muted">Sin cambios adicionales registrados</span>';
+ const both=before.size>0&&after.size>0;
+ const differentRecords=['sale.attendance','group.assign','admin.group.move','admin.group.remove','admin.record.delete','admin.advisor.remove'].includes(a.action);
+ const rows=changes.map(key=>{
+  const b=before.get(key),d=after.get(key);
+  return '<div class="audit-change"><strong>'+esc((d||b).label)+'</strong><div>'+
+   (both?(differentRecords&&(!b||!d)?(b?'Registro anterior: ':'Resultado: ')+esc((d||b).value):'<span class="muted">Antes: '+esc(b?.value??'—')+'</span><span>Después: '+esc(d?.value??'—')+'</span>'):esc((d||b).value))+
+   '</div></div>';
+ }).join('');
+ return '<details class="audit-detail"><summary>Ver '+(both?'cambios':'detalle')+'</summary><div class="audit-changes">'+rows+'</div></details>';
+}
+let auditQuery={group:'',action:'',from:'',to:'',offset:0},auditResult=null,auditRequest=0,auditAttempted=false,auditLoading=false,auditError='';
+function resetAuditPage(){auditResult=null;auditQuery={group:'',action:'',from:'',to:'',offset:0};auditRequest++;auditAttempted=false;auditLoading=false;auditError='';}
 function auditView(){
  const entries=auditResult?workEntries(auditResult.entries):workEntries(ledger.audit).slice().reverse();
  const total=auditResult?.count??entries.length;
  const options='<option value="">Todos</option>'+groupChoices(auditQuery.group);
- const filters=liveMode()?'<section class="panel report-card"><form id="audit-filter"><div class="form-grid"><label>Grupo / corte<select name="group">'+options+'</select></label>'+
- '<label>Desde<input type="date" name="from" value="'+esc(auditQuery.from)+'"></label><label>Hasta<input type="date" name="to" value="'+esc(auditQuery.to)+'"></label></div>'+
- '<div class="dialog-actions"><button class="button primary" type="submit">Consultar historial completo</button></div><p role="alert" class="management-error"></p></form></section>':'';
- const rows=entries.map(a=>'<tr><td>'+esc(reportMoment(a.date))+'</td><td>'+esc(a.action)+'</td><td>'+esc(ledger.groups.find(g=>g.id===a.group)?.name||'General')+'</td><td>'+
- (a.actor?'<details><summary>Ver detalle</summary><p>Usuario: '+esc(a.actor)+'</p><pre>'+esc(JSON.stringify({antes:a.before,después:a.after},null,2))+'</pre></details>':'')+'</td></tr>').join('');
- const pager=auditResult?'<div class="panel-foot"><button class="button secondary" data-audit-offset="'+Math.max(0,auditQuery.offset-100)+'" '+(auditQuery.offset===0?'disabled':'')+'>Anterior</button><span>'+total+' acciones · '+(total?auditQuery.offset+1:0)+' a '+Math.min(total,auditQuery.offset+entries.length)+'</span><button class="button secondary" data-audit-offset="'+(auditQuery.offset+100)+'" '+(auditQuery.offset+100>=total?'disabled':'')+'>Siguiente</button></div>':'';
- return head('Historial de operaciones',auditResult?'Consulta filtrada en Supabase.':'Últimas acciones. Utiliza la consulta para revisar todo el historial.')+filters+
- '<section class="panel"><div class="table-scroll"><table><thead><tr><th>FECHA</th><th>ACCIÓN</th><th>GRUPO</th><th>CAMBIOS</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
- (entries.length?'':'<p class="empty">No hay acciones con estos filtros.</p>')+pager+'</section>';
+ const actions='<option value="">Todas</option>'+Object.entries(auditActions).sort((a,b)=>a[1].localeCompare(b[1],'es')).map(([code,label])=>'<option value="'+esc(code)+'" '+(code===auditQuery.action?'selected':'')+'>'+esc(label)+'</option>').join('');
+ const filters=liveMode()?'<section class="panel audit-filters"><form id="audit-filter"><div class="audit-filter-grid"><label>Grupo / corte<select name="group">'+options+'</select></label>'+
+ '<label>Acción<select name="action">'+actions+'</select></label><label>Desde<input type="date" name="from" value="'+esc(auditQuery.from)+'"></label><label>Hasta<input type="date" name="to" value="'+esc(auditQuery.to)+'"></label></div>'+
+ '<div class="dialog-actions"><button class="button secondary" type="button" data-audit-clear>Limpiar filtros</button><button class="button primary" type="submit" '+(auditLoading?'disabled':'')+'>Consultar bitácora</button></div><p role="alert" class="management-error">'+esc(auditError)+'</p></form></section>':'';
+ const rows=entries.map(a=>'<tr><td class="audit-date">'+esc(reportMoment(a.date))+'</td><td><strong>'+esc(a.actorName||(a.actor?'Usuario no disponible':'Usuario no registrado'))+'</strong>'+
+ (a.actorUsername&&a.actorUsername!==a.actorName?'<small class="audit-user">'+esc(a.actorUsername)+'</small>':'')+'</td>'+
+ '<td><strong>'+esc(auditActions[a.action]||'Otra operación')+'</strong></td><td>'+esc(auditGroup(a.group))+'</td><td class="audit-description"><div>'+esc(auditSummary(a))+'</div>'+auditDetail(a)+'</td></tr>').join('');
+ const pager=auditResult?'<div class="panel-foot"><button class="button secondary" data-audit-offset="'+Math.max(0,auditQuery.offset-100)+'" '+(auditQuery.offset===0||auditLoading?'disabled':'')+'>Anterior</button><span>'+total+' movimientos · '+(total?auditQuery.offset+1:0)+' a '+Math.min(total,auditQuery.offset+entries.length)+'</span><button class="button secondary" data-audit-offset="'+(auditQuery.offset+100)+'" '+(auditQuery.offset+100>=total||auditLoading?'disabled':'')+'>Siguiente</button></div>':'';
+ const loading=liveMode()&&(!auditAttempted||auditLoading)&&!auditResult;
+ return head('Bitácora de operaciones','Consulta quién hizo cada movimiento, cuándo y qué cambió.')+filters+
+ '<section class="panel"><div class="table-scroll"><table class="audit-table"><thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Acción</th><th>Grupo / corte</th><th>Descripción y cambios</th></tr></thead><tbody>'+(loading?'':rows)+'</tbody></table></div>'+
+ (loading?'<p class="empty" role="status">Cargando bitácora…</p>':entries.length?'':'<p class="empty">No hay movimientos con estos filtros.</p>')+pager+'</section>';
+}
+function ensureAuditPage(){
+ if(!liveMode()||auditAttempted||typeof window.AmorRemote.auditPage!=='function'||(operatorWorkspace()&&!workSelectionComplete))return;
+ auditAttempted=true;
+ void loadAuditPage(auditQuery);
 }
 async function loadAuditPage(filters){
  if(filters.from&&filters.to&&filters.from>filters.to)throw new Error('La fecha Desde debe ser anterior o igual a Hasta.');
- const request=++auditRequest;
- const result=await window.AmorRemote.auditPage(filters);
- if(request!==auditRequest||page!=='auditoria')return;
- auditQuery=filters;auditResult=result;render();
+ const request=++auditRequest;auditAttempted=true;auditLoading=true;auditError='';
+ try{
+  const result=await window.AmorRemote.auditPage(filters);
+  if(request!==auditRequest||page!=='auditoria')return;
+  auditQuery=filters;auditResult=result;
+ }catch(error){
+  if(request!==auditRequest||page!=='auditoria')return;
+  auditError=error.message||'No fue posible consultar la bitácora.';
+ }finally{
+  if(request===auditRequest&&page==='auditoria'){auditLoading=false;render();}
+ }
 }
 document.addEventListener('submit',async event=>{
  const form=event.target;if(form.id!=='audit-filter')return;
  event.preventDefault();
- const button=form.querySelector('button');if(button.disabled)return;
+ const button=form.querySelector('button[type="submit"]');if(button.disabled||auditLoading)return;
  button.disabled=true;
  try{await loadAuditPage({...Object.fromEntries(new FormData(form)),offset:0});}
  catch(error){form.querySelector('.management-error').textContent=error.message;}
  finally{button.disabled=false;}
 });
 document.addEventListener('click',async event=>{
- const button=event.target.closest('[data-audit-offset]');
- if(!button||button.disabled)return;
+ const button=event.target.closest('[data-audit-offset],[data-audit-clear]');
+ if(!button||button.disabled||auditLoading)return;
  button.disabled=true;
- try{await loadAuditPage({...auditQuery,offset:Number(button.dataset.auditOffset)});}
+ try{await loadAuditPage(button.hasAttribute('data-audit-clear')?{group:'',action:'',from:'',to:'',offset:0}:{...auditQuery,offset:Number(button.dataset.auditOffset)});}
  catch(error){toast(error.message);}finally{button.disabled=false;}
 });

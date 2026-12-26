@@ -147,7 +147,7 @@
       saving = false;
       retryKeys.clear();
     }
-    if (resetFilters) resetWorkspace();
+    if (resetFilters) {resetWorkspace();if(typeof resetAuditPage==='function')resetAuditPage();}
     client = connection;
     role = nextRole;
     if (resetFilters || (!saving && snapshot === previous)) show(next, resetFilters);
@@ -240,22 +240,23 @@
     return data;
   }
 
-  async function auditPage({group,from,to,offset=0}){
+  async function auditPage({group,action,from,to,offset=0}){
     if(!client)throw new Error('Inicia sesión para consultar.');
     const ticket=generation,advisor=workAdvisorId;
-    let query=client.from('auditoria').select('id,fecha,accion,id_grupo,id_usuario,antes,despues',{count:'exact'});
+    let query=client.from('auditoria').select('id,fecha,accion,id_grupo,id_usuario,antes,despues,autor:perfiles!auditoria_id_usuario_fkey(nombre,usuario)',{count:'exact'});
     if(role!=='admin'){
       const ids=workGroups().map(g=>g.id);
       if(!ids.length)return {entries:[],count:0};
       query=query.in('id_grupo',ids);
     }
     if(group)query=query.eq('id_grupo',group);
+    if(action)query=query.eq('accion',action);
     if(from)query=query.gte('fecha',from+'T00:00:00-06:00');
     if(to)query=query.lt('fecha',new Date(Date.parse(to+'T00:00:00-06:00')+86400000).toISOString());
     const {data,error,count}=await query.order('id',{ascending:false}).range(offset,offset+99);
     if(ticket!==generation||advisor!==workAdvisorId)throw new Error('El contexto de trabajo cambió.');
     if(error)throw new Error(error.message);
-    return {entries:data.map(a=>({id:a.id,date:a.fecha,group:a.id_grupo,actor:a.id_usuario,action:a.accion,before:a.antes,after:a.despues})),count};
+    return {entries:data.map(a=>({id:a.id,date:a.fecha,group:a.id_grupo,actor:a.id_usuario,actorName:a.autor?.nombre||a.autor?.usuario||null,actorUsername:a.autor?.usuario||null,action:a.accion,before:a.antes,after:a.despues})),count};
   }
 
   async function advisorCommission(group) {

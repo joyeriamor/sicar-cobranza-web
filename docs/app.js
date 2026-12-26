@@ -2,7 +2,7 @@
 const icons={resumen:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',rutas:'<path d="M8 6h8M6 8v8m2 2h8m2-2V8"/><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',ventas:'<path d="M5 7h14l1 14H4L5 7Z"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/>',cobranza:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-5 5h2"/>',abonos:'<circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/>',comisiones:'<circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/><path d="m5 19 14-14"/>',arqueos:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2m4 0h2m-8 4h2m4 0h2"/>',reportes:'<path d="M5 21V3h10l4 4v14H5Z"/><path d="M14 3v5h5M8 17v-3m4 3v-5m4 5v-7"/>',configuracion:'<circle cx="12" cy="12" r="4"/><path d="m9 3 6 0 1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Z"/>'};
 icons.garantias='<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/>';
 const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[k]||icons.resumen}</svg>`;
-const sections={resumen:'Resumen',rutas:'Rutas',grupos:'Grupos y asesores',importar:'Importar ventas',movimientos:'Operaciones',cobranza:'Cobranza',abonos:'Abonos',comisiones:'Comisiones',bonos:'Bonos',arqueos:'Arqueos',reportes:'Reportes',auditoria:'Historial de operaciones',configuracion:'Configuración',usuarios:'Administración'};
+const sections={resumen:'Resumen',rutas:'Rutas',grupos:'Grupos y asesores',importar:'Importar ventas',movimientos:'Operaciones',cobranza:'Cobranza',abonos:'Abonos',comisiones:'Comisiones',bonos:'Bonos',arqueos:'Arqueos',reportes:'Reportes',auditoria:'Bitácora',configuracion:'Configuración',usuarios:'Administración'};
 const routeNames=['Minatitlán Centro','Coatzacoalcos','Cosoleacaque','Jáltipan','Acayucan','Nanchital','Agua Dulce','Las Choapas','Oteapan','Chinameca'];
 const names=['María López','Ana Martínez','Gabriela Torres','Lucía Hernández','Sofía Ramírez','Carmen Morales','Elena Cruz','Patricia Reyes','Daniela Méndez','Rosa Jiménez','Claudia Santos','Andrea Ruiz','Martha Castro','Laura Ortiz','Isabel Flores','Teresa Aguilar','Beatriz Díaz','Silvia Romero','Verónica Ramos','Adriana Vega'];
 let sales=names.map((name,i)=>({id:i+1,name,folio:`V-${String(1042+i).padStart(5,'0')}`,route:i%10,amount:Math.round((1800+i*183)/50)*50,basePaid:0}));
@@ -35,7 +35,7 @@ const filtered=()=>workSales().filter(s=>(!query||normalize(s.name+' '+s.folio).
 const totalBalance=()=>workSales().reduce((a,s)=>a+balance(s),0);
 const totalPaid=()=>workSales().reduce((a,s)=>a+paid(s),0);
 const button=(label,action,style='primary')=>`<button class="button ${style}" data-action="${action}">${label}</button>`;
-const head=(title,description,actions='')=>`<section class="page-top"><div><p class="eyebrow">TU OPERACIÓN, CON CLARIDAD</p><h1>${title}</h1><p class="subtitle">${description}</p></div><div class="page-actions">${actions}</div></section>`;
+const head=(title,description,actions='')=>`<section class="page-top"><div><p class="eyebrow">CONTROL DE RUTAS</p><h1>${title}</h1><p class="subtitle">${description}</p></div><div class="page-actions">${actions}</div></section>`;
 function stats(){return `<div class="stats">${[
 ['Cobranza registrada',mxn(totalPaid()),'cobranza','Importes acumulados',liveMode()?'en Supabase':'en esta demostración'],['Saldo por cobrar',mxn(totalBalance()),'ventas',workSales().filter(s=>balance(s)>0).length+' ventas','con saldo pendiente'],['Rutas de operación',String(workGroups().length),'rutas','Una vista central','para todas tus rutas'],[liveMode()?'Movimientos de abonos':'Abonos de prueba',String(workEntries(payments).length).padStart(2,'0'),'abonos',liveMode()?'Historial de cobranza':'Guardado local',liveMode()?'en Supabase':'en este navegador']
 ].map(([name,value,icon,note,detail])=>`<article class="stat"><div class="stat-top">${name}<span class="stat-icon">${svg(icon)}</span></div><div class="stat-value money">${value}</div><div class="stat-note"><strong>${note}</strong> ${detail}</div></article>`).join('')}</div>`;}
@@ -243,6 +243,7 @@ function render(){
  document.getElementById('nav').innerHTML=Object.entries(sections).filter(([key])=>availableSection(key)).map(([key,title])=>`<a href="#${key}" class="${page===key?'active':''}" ${page===key?'aria-current="page"':''}>${svg(key)}${title}${key==='rutas'?`<span class="nav-count">${workGroups().length}</span>`:''}</a>`).join('');
  const views={resumen:overview,rutas:routes,grupos:groupsView,movimientos:auxiliaryView,cobranza:collection,abonos,comisiones:fullCommissionsView,bonos:bonosView,arqueos:cutView,reportes:reports,auditoria:auditView,configuracion:settings};
  document.getElementById('main').innerHTML=page==='importar'?importView():page==='usuarios'?administrationView():views[page]();
+ if(page==='auditoria')ensureAuditPage();
 }
 function refreshTable(){const list=filtered();document.getElementById('table-container').innerHTML=collectionPageView(list);document.getElementById('row-count').textContent=collectionCount(list.length);}
 document.addEventListener('click',event=>{
@@ -254,6 +255,7 @@ function navigate(){
  const next=({ventas:'cobranza',nuevaVenta:'cobranza','comisiones-pagadas':'reportes'})[hash]||hash;
  page=availableSection(next)?next:'resumen';
  if(page==='comisiones'&&previous!=='comisiones')resetCommissionView();
+ if(previous!==page&&(previous==='auditoria'||page==='auditoria'))resetAuditPage();
  if(hash==='comisiones-pagadas')clearReportFilters();
  document.body.classList.remove('menu-open');
  render();

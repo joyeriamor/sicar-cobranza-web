@@ -522,3 +522,30 @@ test('Consulta de cobranza admite fecha de venta, modalidad, sin registro y devo
  assert.equal(a.run("reportState.dateBasis='registro';selectReports().length"),0);
  assert.equal(a.run("reportState.dateBasis='venta';reportState.concept='';reportState.status='Sin registro';selectReports().length"),1);
 });
+
+test('La bitácora presenta la operación, el usuario y los cambios financieros en español',()=>{
+ const a=start();
+ a.run(`ledger.audit=[{date:'2026-12-09T18:50:00Z',actor:'fake-uuid',actorName:'Ana Pérez',actorUsername:'ana',
+  group:ledger.groups[0].id,action:'cobro.corregir',
+  before:{cobranza:{id:4,id_venta:sales[0].id,pago_cliente:748,saldo:0,tipo:'Consigna'},comision:{monto:173}},
+  after:{cobranza:{id:4,id_venta:sales[0].id,pago_cliente:0,saldo:748,tipo:'Consigna'},comision:null,movimiento:-748}}];
+  page='auditoria';render();`);
+ const html=a.node('main').innerHTML;
+ assert.match(html,/CONTROL DE RUTAS/);
+ assert.match(html,/Bitácora de operaciones/);
+ assert.match(html,/Ana Pérez/);
+ assert.match(html,/Corrección de cobro/);
+ assert.match(html,/Folio V-01042/);
+ assert.match(html,/Antes: \$748\.00/);
+ assert.match(html,/Después: \$0\.00/);
+ assert.match(html,/Comisión · Importe/);
+ assert.doesNotMatch(html,/cobro\.corregir|fake-uuid|<pre>|"pago_cliente"/);
+});
+test('La bitácora distingue importación, cierre y pago de comisiones',()=>{
+ const a=start();
+ assert.match(a.run("auditSummary({action:'sale.import',after:{insertadas:12,duplicadas:3,canceladas:2}})"),/12 nuevos · 3 repetidos · 2 cancelados/);
+ assert.match(a.run("auditSummary({action:'commission.batch_pay',after:{cantidad:4,total:1055}})"),/4 comisiones · Total: \$1,055\.00/);
+ assert.match(a.run("auditSummary({action:'group.close',after:{importe_corte:5000,total_entregado:4800}})"),/Importe del corte: \$5,000\.00/);
+ assert.equal(a.run("auditLabel('pago_cliente')"),'Pago acumulado');
+ assert.doesNotMatch(a.run("auditDetail({after:{observaciones:'<script>prueba</script>'}})"),/<script>/);
+});
