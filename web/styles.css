@@ -193,3 +193,9 @@ footer{align-items:center}
 .collection-filters #route-filter{width:clamp(150px,15vw,220px)}
 .collection-filters #group-filter{width:clamp(200px,23vw,340px)}
 @media(max-width:760px){.collection-filters #route-filter,.collection-filters #group-filter{width:100%}}
+
+/* Filters for the route cards, separate from the collection table. */
+.routes-filter-panel{display:grid;grid-template-columns:minmax(180px,280px) minmax(230px,420px);gap:16px;padding:18px 22px;margin-bottom:18px}
+.routes-filter-panel label{margin-top:0;min-width:0}
+.routes-filter-panel select{min-height:42px}
+@media(max-width:760px){.routes-filter-panel{grid-template-columns:minmax(0,1fr);gap:10px;padding:15px}}

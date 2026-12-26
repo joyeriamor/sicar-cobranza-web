@@ -194,7 +194,33 @@ function overview(now=new Date()){
     </section>
    </div>`;
 }
-function routes(){return head('Tus rutas','Tus grupos, una sola vista. Elige una para consultar sus ventas.')+`<div class="route-grid">${routeNames.map((r,i)=>{if(!canViewWorkGroup(ledger.groups[i]?.id))return '';const list=workSales().filter(s=>s.route===i);return `<article class="panel route-card"><div class="route-card-top"><span class="eyebrow">${esc(routeTitle(i))}</span><span class="pill gray">${liveMode()?(ledger.groups[i]?.open?'Abierto':'Cerrado'):'Demostración'}</span></div><h3>${esc(r)}</h3><p class="muted">Ventas y seguimiento de cobranza</p><div class="route-summary"><span>Ventas<strong>${list.length}</strong></span><span>Saldo pendiente<strong class="money">${mxn(list.reduce((a,s)=>a+balance(s),0))}</strong></span></div><button class="button secondary" data-route="${i}">Ver cobranza de la ruta <span>↗</span></button></article>`;}).join('')}</div>`;}
+const routesPageFilter={advisor:'',group:''};
+function routes(){
+ const advisors=collectionAdvisors(),groups=workGroups();
+ if(routesPageFilter.advisor&&!advisors.some(a=>String(a.id)===routesPageFilter.advisor))routesPageFilter.advisor='';
+ const available=groups.filter(g=>!routesPageFilter.advisor||String(g.advisor)===routesPageFilter.advisor);
+ if(routesPageFilter.group&&!available.some(g=>String(g.id)===routesPageFilter.group))routesPageFilter.group='';
+ const selected=available.filter(g=>!routesPageFilter.group||String(g.id)===routesPageFilter.group);
+ const controls=`<section class="panel routes-filter-panel">
+  <label>Ruta<select id="routes-page-route"><option value="">Todas las rutas</option>${advisors.map(a=>`<option value="${esc(a.id)}" ${routesPageFilter.advisor===String(a.id)?'selected':''}>${esc(advisorCaption(a))}</option>`).join('')}</select></label>
+  <label>Grupo / corte<select id="routes-page-group"><option value="">Todos los grupos</option>${available.map(g=>`<option value="${esc(g.id)}" ${routesPageFilter.group===String(g.id)?'selected':''}>${esc(groupCaption(g))}</option>`).join('')}</select></label>
+  </section>`;
+ // Compute card totals once, using the same assigned group as the collection grid.
+ const totals=new Map();
+ for(const sale of workSales()){
+  const id=liveMode()?collectionGroupId(sale):ledger.groups[sale.route]?.id;
+  if(id==null)continue;
+  const prior=totals.get(id)||{count:0,balance:0};
+  prior.count++;prior.balance+=balance(sale);totals.set(id,prior);
+ }
+ const cards=selected.map(group=>{
+  const i=ledger.groups.findIndex(g=>g.id===group.id);
+  const summary=totals.get(group.id)||{count:0,balance:0};
+  return `<article class="panel route-card"><div class="route-card-top"><span class="eyebrow">${esc(routeTitle(i))}</span><span class="pill gray">${liveMode()?(group.open?'Abierto':'Cerrado'):'Demostración'}</span></div><h3>${esc(groupCaption(group))}</h3><p class="muted">Ventas y seguimiento de cobranza</p><div class="route-summary"><span>Ventas<strong>${summary.count}</strong></span><span>Saldo pendiente<strong class="money">${mxn(summary.balance)}</strong></span></div><button class="button secondary" data-route="${i}">Ver cobranza de la ruta <span>↗</span></button></article>`;
+ }).join('');
+ return head('Tus rutas','Tus grupos, una sola vista. Elige una para consultar sus ventas.')+controls+
+ (cards?`<div class="route-grid">${cards}</div>`:'<section class="panel"><p class="empty">No hay grupos que coincidan con estos filtros.</p></section>');
+}
 const collectionCount=count=>`${count} ${count===1?'venta encontrada':'ventas encontradas'}`;
 function collectionPageView(list){
  const pages=Math.max(1,Math.ceil(list.length/collectionPageSize));
@@ -293,7 +319,7 @@ document.addEventListener('reset',event=>{
  updateCollectionDates('','');
 });
 document.addEventListener('input',event=>{if(event.target.id==='search'){query=event.target.value;collectionPage=1;refreshTable();}});
-document.addEventListener('change',event=>{if(event.target.id==='route-filter'){collectionRouteFilter=event.target.value;collectionPage=1;render();}if(event.target.id==='group-filter'){collectionGroupFilter=event.target.value;collectionPage=1;refreshTable();}if(event.target.id==='status-filter'){statusFilter=event.target.value;collectionPage=1;refreshTable();}});
+document.addEventListener('change',event=>{if(event.target.id==='routes-page-route'){routesPageFilter.advisor=event.target.value;render();}if(event.target.id==='routes-page-group'){routesPageFilter.group=event.target.value;render();}if(event.target.id==='route-filter'){collectionRouteFilter=event.target.value;collectionPage=1;render();}if(event.target.id==='group-filter'){collectionGroupFilter=event.target.value;collectionPage=1;refreshTable();}if(event.target.id==='status-filter'){statusFilter=event.target.value;collectionPage=1;refreshTable();}});
 document.getElementById('menu').addEventListener('click',()=>document.body.classList.toggle('menu-open'));
 document.addEventListener('keydown',event=>{if(event.key==='Escape')document.body.classList.remove('menu-open');});
 window.addEventListener('hashchange',navigate);navigate();

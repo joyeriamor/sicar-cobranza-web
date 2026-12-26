@@ -605,3 +605,41 @@ test('El filtro de cobranza distingue ruta, cortes con el mismo nombre y ventas 
  assert.match(a.node('main').innerHTML,/COATZA/);
  assert.equal(a.run("filtered().map(s=>s.id).join(',')"),'4');
 });
+
+test('Tus rutas filtra tarjetas por ruta y por corte exacto sin mezclar otros asesores',()=>{
+ const a=start();
+ a.run(`page='rutas';window.AmorRemote={live:true,admin:true};
+  ledger.advisors=[{id:'ana',name:'Ana',routeNumber:'01'},{id:'beto',name:'Beto',routeNumber:'02'}];
+  ledger.groups=[{id:31,name:'HUGO NANCHITAL',advisor:'ana',open:false,closedAt:'2026-11-09T18:00:00Z'},
+   {id:32,name:'HUGO NANCHITAL',advisor:'ana',open:false,closedAt:'2026-12-09T18:00:00Z'},
+   {id:33,name:'COATZA',advisor:'beto',open:true}];
+  sales=sales.slice(0,4);ledger.sales=sales;
+  sales.forEach((s,i)=>{s.advisor=i===2?'beto':'ana';s.route=-1;});
+  ledger.operations=[{sale:sales[0].id,group:31,tipo:'Consigna',saldo:100,pagoCliente:300},
+   {sale:sales[1].id,group:32,tipo:'Especial',saldo:0,pagoCliente:200},
+   {sale:sales[2].id,group:33,tipo:'Especial',saldo:150,pagoCliente:100}];
+  render();`);
+ const cards=()=>a.node('main').innerHTML.match(/<article class="panel route-card">[\s\S]*?<\/article>/g)||[];
+ assert.equal(cards().length,3);
+ assert.match(a.node('main').innerHTML,/id="routes-page-route"/);
+ assert.match(a.node('main').innerHTML,/id="routes-page-group"/);
+ assert.match(cards()[0],/Ventas<strong>1<\/strong>/);
+ assert.match(cards()[0],/\$100\.00/);
+ for(const fn of a.handlers.change)fn({target:{id:'routes-page-route',value:'ana'}});
+ assert.equal(cards().length,2);
+ assert.doesNotMatch(a.node('main').innerHTML,/COATZA/);
+ for(const fn of a.handlers.change)fn({target:{id:'routes-page-group',value:'32'}});
+ assert.equal(cards().length,1);
+ assert.match(cards()[0],/cierre 9 dic 2026 · #32/);
+ assert.match(cards()[0],/data-route="1"/);
+ for(const fn of a.handlers.change)fn({target:{id:'routes-page-route',value:'beto'}});
+ assert.equal(cards().length,1);
+ assert.match(cards()[0],/COATZA/);
+ assert.equal(a.run('routesPageFilter.group'),'');
+ a.run("window.AmorRemote.admin=false;workAdvisorId='ana';render()");
+ assert.equal(cards().length,2);
+ assert.doesNotMatch(a.node('main').innerHTML,/COATZA|Beto/);
+ a.run("workAdvisorId=null;render()");
+ assert.equal(cards().length,0);
+ assert.match(a.node('main').innerHTML,/No hay grupos que coincidan/);
+});
