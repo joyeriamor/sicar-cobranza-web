@@ -188,3 +188,8 @@ footer{align-items:center}
 .audit-description>.muted{display:block;margin-top:5px;font-size:var(--font-size-small)}
 @media(max-width:1100px){.audit-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.audit-filter-grid{grid-template-columns:1fr}.audit-filters{padding:15px}}
+
+/* Keep the actual route and the individual group/cut separately selectable. */
+.collection-filters #route-filter{width:clamp(150px,15vw,220px)}
+.collection-filters #group-filter{width:clamp(200px,23vw,340px)}
+@media(max-width:760px){.collection-filters #route-filter,.collection-filters #group-filter{width:100%}}

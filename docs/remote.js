@@ -76,6 +76,9 @@
     if (resetFilters) {
       query = '';
       routeFilter = '';
+      collectionRouteFilter = '';
+      collectionGroupFilter = '';
+      collectionPage = 1;
       statusFilter = '';
       collectionFrom = '';
       collectionTo = '';

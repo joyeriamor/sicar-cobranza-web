@@ -571,3 +571,37 @@ test('El grid de cobranza muestra el tipo registrado, también en cortes cerrado
  assert.match(rows[3],/<td class="collection-type">—<\/td><td><span class="pill pendiente">Pendiente/);
  assert.match(rows[4],/<td class="collection-type">—<\/td><td><span class="pill cancelled">Cancelado/);
 });
+
+test('El filtro de cobranza distingue ruta, cortes con el mismo nombre y ventas sin grupo',()=>{
+ const a=start();
+ a.run(`page='cobranza';window.AmorRemote={live:true,admin:true};
+  ledger.advisors=[{id:'ana',name:'Ana',routeNumber:'01'},{id:'beto',name:'Beto',routeNumber:'02'}];
+  ledger.groups=[{id:31,name:'HUGO NANCHITAL',advisor:'ana',open:false,closedAt:'2026-11-09T18:00:00Z'},
+  {id:32,name:'HUGO NANCHITAL',advisor:'ana',open:false,closedAt:'2026-12-09T18:00:00Z'},
+  {id:33,name:'COATZA',advisor:'beto',open:true}];
+  sales=sales.slice(0,5);ledger.sales=sales;
+  sales.forEach((s,i)=>{s.advisor=i===3?'beto':'ana';s.route=i===0?1:i===1?0:-1;s.date='2026-11-05';});
+  sales[2].importGroup=32;
+  ledger.operations=[{sale:sales[0].id,group:31,tipo:'Consigna',saldo:0,pagoCliente:300},
+  {sale:sales[1].id,group:32,tipo:'Especial',saldo:0,pagoCliente:200},
+  {sale:sales[3].id,group:33,tipo:'Especial',saldo:150,pagoCliente:100}];
+  render();`);
+ const html=a.node('main').innerHTML;
+ assert.match(html,/id="route-filter"/);
+ assert.match(html,/id="group-filter"/);
+ assert.match(html,/Todos los grupos/);
+ assert.match(html,/Sin grupo asignado/);
+ assert.match(html,/HUGO NANCHITAL · cierre 9 nov 2026 · #31/);
+ assert.match(html,/HUGO NANCHITAL · cierre 9 dic 2026 · #32/);
+ assert.equal(a.run("collectionGroupFilter='31';filtered().map(s=>s.id).join(',')"),'1');
+ assert.equal(a.run("collectionGroupFilter='32';filtered().map(s=>s.id).join(',')"),'2');
+ assert.equal(a.run("collectionGroupFilter='unassigned';filtered().map(s=>s.id).join(',')"),'3,5');
+ assert.equal(a.run("collectionGroupFilter='';collectionRouteFilter='beto';filtered().map(s=>s.id).join(',')"),'4');
+ assert.doesNotMatch(a.run('filterBar()'),/HUGO NANCHITAL/);
+ a.run("collectionRouteFilter='';collectionGroupFilter='32';statusFilter='Liquidado';query='V-01043';collectionFrom='2026-11-01';collectionTo='2026-11-30'");
+ assert.equal(a.run("filtered().map(s=>s.id).join(',')"),'2');
+ a.run("window.AmorRemote.admin=false;workAdvisorId='beto';collectionGroupFilter='';query='';statusFilter='';render()");
+ assert.doesNotMatch(a.node('main').innerHTML,/HUGO NANCHITAL/);
+ assert.match(a.node('main').innerHTML,/COATZA/);
+ assert.equal(a.run("filtered().map(s=>s.id).join(',')"),'4');
+});

@@ -101,6 +101,8 @@ function setWorkspace(advisorId,groupId=null){
  resetAuditPage();
  query='';
  routeFilter='';
+ collectionRouteFilter='';
+ collectionGroupFilter='';
  statusFilter='';
  collectionFrom='';
  collectionTo='';
@@ -142,6 +144,8 @@ function selectWorkGroup(id){
  activeGroupId=group.id;
  cutGroup=group.id;
  routeFilter='';
+ collectionRouteFilter='';
+ collectionGroupFilter='';
  render();
  return group;
 }

@@ -19,7 +19,7 @@ function setup(rpc) {
   const browser = vm.createContext({
     window:{}, AmorWorkflow:{normalize:value=>value}, ledger:state, location:{hash:''},
     payments:[], activeGroupId:null, query:'', routeFilter:'', statusFilter:'',
-    collectionFrom:'', collectionTo:'', cutGroup:null, activeSale:null, activeOperation:null,
+    collectionFrom:'', collectionTo:'', collectionRouteFilter:'', collectionGroupFilter:'', collectionPage:1, cutGroup:null, activeSale:null, activeOperation:null,
     correctingOperation:false,
     resetWorkspace(){}, syncCatalogs(){}, render(){}, workGroup(){}, workAdvisorId:null,
     resetCommissionView(){}, document:{getElementById(){}},
