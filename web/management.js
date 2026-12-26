@@ -27,6 +27,7 @@ const workPrompt='<p class="empty">Selecciona un grupo de trabajo para registrar
 const workSales=()=>operatorWorkspace()?sales.filter(s=>workAdvisorId&&s.advisor===workAdvisorId):sales;
 
 function resetWorkspace(){
+ cutAdvisorFilter='';
  workAdvisorId=null;
  activeGroupId=null;
  workSelectionComplete=false;
@@ -96,6 +97,7 @@ function setWorkspace(advisorId,groupId=null){
  workAdvisorId=advisorId||null;
  activeGroupId=group?.id??null;
  workSelectionComplete=true;
+ cutAdvisorFilter='';
  cutGroup=group?.id??workGroups()[0]?.id;
  resetCommissionView();
  resetAuditPage();
@@ -142,7 +144,7 @@ function selectWorkGroup(id){
  const group=ledger.groups.find(g=>g.id===Number(id)&&g.open);
  if(!group)throw new Error('Selecciona un grupo abierto que esté disponible para tu cuenta.');
  activeGroupId=group.id;
- cutGroup=group.id;
+ pickCutGroup(group.id);
  routeFilter='';
  collectionRouteFilter='';
  collectionGroupFilter='';
@@ -213,16 +215,33 @@ function auxiliaryView(){
  const totals=auxiliaryTotals();
  return head('Operaciones del corte','Cada movimiento queda asociado a su grupo y conserva su efecto financiero.')+`<div class="summary-strip">${totals.map(([label,count,amount])=>summaryTotal(label+' ('+count+')',amount)).join('')}</div>`+`<div class="page-actions module-tabs">${Object.entries(tabs).map(([key,title])=>`<button class="button ${key===auxiliaryTab?'primary':'secondary'}" data-aux-tab="${key}">${title}</button>`).join('')}</div>`+(operatorWorkspace()&&!workGroup()?workPrompt:form)+`<section class="panel"><div class="panel-head"><h2>${tabs[auxiliaryTab]} registradas</h2><span>${list.length} registros</span></div><form id="auxiliary-search" class="filters"><input name="query" placeholder="Buscar cliente, folio o concepto" value="${esc(auxiliaryQuery)}"><button class="button secondary" type="submit">Buscar</button></form><div class="table-scroll"><table><thead><tr><th>FECHA</th><th>GRUPO</th><th>CLIENTE</th><th>FOLIO / CONCEPTO</th><th>IMPORTE</th><th>DETALLE</th></tr></thead><tbody>${[...list].reverse().map(x=>`<tr><td>${esc(reportMoment(x.date))}</td><td>${esc(ledger.groups.find(g=>g.id===x.group)?.name||'')}</td><td>${esc(x.name)}</td><td>${esc(x.folio||'—')} · ${esc(x.tipo||'')}</td><td>${mxn(x.amount)}</td><td>${auxiliaryTab==='differences'?`Pago ${mxn(x.paid)} · Diferencia ${mxn(x.difference)}${x.notes?' · '+esc(x.notes):''}`:auxiliaryTab==='overdue'?x.paid?`Pagada · ${esc(x.paidAt)}`:`<div class="commission-actions">${stateBadge('Pendiente')}${canWriteInGroup(x.group)?`<button class="table-action" data-overdue-pay="${esc(x.id)}">Marcar pagada</button>`:''}</div>`:esc([x.month,x.originGroup].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div>${list.length?'':'<p class="empty">Aún no hay movimientos registrados.</p>'}</section>`;
 }
-let cutGroup=1;
+let cutGroup=1,cutAdvisorFilter='';
+function pickCutGroup(id){
+ const group=workGroups().find(g=>g.id===Number(id));
+ if(!group)throw new Error('Selecciona el asesor de este corte.');
+ cutGroup=group.id;
+ // Opening a specific cut from Grupos or Resumen must not select another cut.
+ if(cutAdvisorFilter&&cutAdvisorFilter!==String(group.advisor))cutAdvisorFilter=String(group.advisor);
+ return group;
+}
 function cutView(){
- const g=workGroups().find(g=>g.id===cutGroup)||workGroups()[0];
- if(!g)return head('Arqueo y cierres','Consulta los resultados por grupo.')+'<p class="empty">Aún no hay grupos disponibles.</p>';
- cutGroup=g.id;
+ const limited=operatorWorkspace();
+ const advisors=ledger.advisors.filter(a=>!limited||a.id===workAdvisorId);
+ if(limited)cutAdvisorFilter=String(workAdvisorId??'');
+ else if(cutAdvisorFilter&&!advisors.some(a=>String(a.id)===cutAdvisorFilter))cutAdvisorFilter='';
+ const groups=workGroups().filter(g=>!cutAdvisorFilter||String(g.advisor)===cutAdvisorFilter);
+ const g=groups.find(g=>g.id===cutGroup)||groups[0];
+ cutGroup=g?.id??null;
+ const controls=`<div class="form-grid cut-filters">
+  <label>Asesor<select id="cut-advisor" ${limited?'disabled':''}>${limited?(advisors.length?'':'<option value="">Selecciona un asesor de trabajo</option>'):'<option value="">Todos los asesores</option>'}${advisors.map(a=>`<option value="${esc(a.id)}" ${cutAdvisorFilter===String(a.id)?'selected':''}>${esc(advisorCaption(a))}</option>`).join('')}</select></label>
+  <label>Grupo / corte<select id="cut-group" ${g?'':'disabled'}>${groups.length?groups.map(item=>`<option value="${esc(item.id)}" ${item.id===cutGroup?'selected':''}>${esc(groupCaption(item))}</option>`).join(''):'<option value="">Sin cortes disponibles</option>'}</select></label>
+ </div>`;
+ let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')
+  +`<section class="panel report-card">${controls}`;
+ if(!g)return html+'<p class="empty">No hay grupos disponibles para el asesor seleccionado.</p></section>';
  const close=ledger.closings.find(c=>c.group===g.id),r=close?.report||AmorWorkflow.summary(ledger,g.id);
  const label={cobros:'Cobros',differences:'Diferencias',commissions:'Comisiones pagadas',overdue:'Comisiones atrasadas',recoveries:'Recuperaciones',enrollments:'Inscripciones',total:'Importe del corte'};
- let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')
-  +`<section class="panel report-card"><label>Grupo / corte<select id="cut-group">${groupChoices(g.id)}</select></label>
-    <dl class="calculation">${Object.entries(label).map(([k,name])=>`<div${k==='total'?' class="summary-total summary-total-primary"':''}><dt>${name}</dt><dd class="money">${mxn(r[k])}</dd></div>`).join('')}</dl></section>`;
+ html+=`<dl class="calculation">${Object.entries(label).map(([k,name])=>`<div${k==='total'?' class="summary-total summary-total-primary"':''}><dt>${name}</dt><dd class="money">${mxn(r[k])}</dd></div>`).join('')}</dl></section>`;
  if(close){
   html+=`<section class="panel report-card" aria-labelledby="cut-closed-title">
    <h2 id="cut-closed-title" tabindex="-1">Corte cerrado</h2><p>${esc(reportMoment(close.date))}</p>
@@ -311,7 +330,7 @@ document.addEventListener('submit',async event=>{
   if(action==='group.close'){
    const closedGroup=Number(data.group);
    if(cutGroup!==closedGroup){
-    cutGroup=closedGroup;
+    pickCutGroup(closedGroup);
     if(page==='arqueos')render();
    }
    if(page==='arqueos')document.getElementById('cut-closed-title')?.focus();
@@ -343,7 +362,10 @@ document.addEventListener('input',event=>{
  const form=event.target.form;
  if(form?.dataset.command==='difference.create'&&['tipo','amount','paid'].includes(event.target.name))previewDifference(form,event.target.name);
 });
-document.addEventListener('change',event=>{if(event.target.id==='cut-group'){cutGroup=Number(event.target.value);render();}});
+document.addEventListener('change',event=>{
+ if(event.target.id==='cut-advisor'&&!operatorWorkspace()){cutAdvisorFilter=event.target.value;render();}
+ if(event.target.id==='cut-group'){pickCutGroup(event.target.value);render();}
+});
 document.addEventListener('click',async event=>{
  const target=event.target.closest('button');if(!target)return;
  try{
@@ -360,7 +382,7 @@ document.addEventListener('click',async event=>{
    }
   }
   if(target.dataset.auxTab){auxiliaryTab=target.dataset.auxTab;auxiliaryQuery='';render();}
-  if(target.dataset.cut){if(!canViewWorkGroup(target.dataset.cut))throw new Error('Selecciona el asesor de este corte.');cutGroup=Number(target.dataset.cut);if(location.hash==='#arqueos'){page='arqueos';render();}else location.hash='arqueos';}
+  if(target.dataset.cut){pickCutGroup(target.dataset.cut);if(location.hash==='#arqueos'){page='arqueos';render();}else location.hash='arqueos';}
   if(target.hasAttribute('data-add-expense'))document.getElementById('expense-rows').insertAdjacentHTML('beforeend',`<div data-expense-row class="expense-row"><input name="expenseConcept" placeholder="Concepto" aria-label="Concepto del gasto" required><input name="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0.00" aria-label="Importe del gasto" required><button type="button" class="button secondary" data-remove-expense>Quitar</button></div>`);
   if(target.hasAttribute('data-remove-expense'))target.closest('[data-expense-row]').remove();
   if(target.dataset.overduePay&&confirm('¿Marcar la comisión atrasada como pagada?'))await runManagementCommand('overdue.pay',{id:target.dataset.overduePay});

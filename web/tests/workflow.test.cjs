@@ -643,3 +643,36 @@ test('Tus rutas filtra tarjetas por ruta y por corte exacto sin mezclar otros as
  assert.equal(cards().length,0);
  assert.match(a.node('main').innerHTML,/No hay grupos que coincidan/);
 });
+
+test('Arqueo filtra por asesor y conserva el corte, exportaciones y permisos correctos',()=>{
+ const a=start();
+ a.run(`page='arqueos';window.AmorRemote={live:true,admin:true};
+  ledger.advisors=[{id:'ana',name:'Ana',routeNumber:'01'},{id:'beto',name:'Beto',routeNumber:'02'},{id:'sin',name:'Sin cortes'}];
+  ledger.groups=[{id:31,name:'CORTE ANA NOV',advisor:'ana',open:false,closedAt:'2026-11-09T18:00:00Z'},
+   {id:32,name:'CORTE ANA DIC',advisor:'ana',open:false,closedAt:'2026-12-09T18:00:00Z'},
+   {id:33,name:'CORTE BETO',advisor:'beto',open:true}];
+  ledger.closings=[{id:'1',group:31,date:'2026-11-09T18:00:00Z',report:{cobros:350,differences:0,commissions:0,overdue:0,recoveries:0,enrollments:0,total:350},cash:350,deposit:0,totalGastos:0,esperado:350,totalEntregado:350,difference:0,expenses:[]},
+   {id:'2',group:32,date:'2026-12-09T18:00:00Z',report:{cobros:500,differences:0,commissions:0,overdue:0,recoveries:0,enrollments:0,total:500},cash:500,deposit:0,totalGastos:0,esperado:500,totalEntregado:500,difference:0,expenses:[]}];
+  cutGroup=32;render();`);
+ assert.match(a.node('main').innerHTML,/id="cut-advisor"/);
+ assert.match(a.node('main').innerHTML,/Todos los asesores/);
+ assert.match(a.node('main').innerHTML,/data-export-cut="32"/);
+ for(const fn of a.handlers.change)fn({target:{id:'cut-advisor',value:'ana'}});
+ assert.equal(a.run('cutGroup'),32);
+ assert.doesNotMatch(a.node('main').innerHTML,/CORTE BETO/);
+ for(const fn of a.handlers.change)fn({target:{id:'cut-group',value:'31'}});
+ assert.match(a.node('main').innerHTML,/data-export-cut="31"/);
+ assert.doesNotMatch(a.node('main').innerHTML,/data-export-cut="32"/);
+ for(const fn of a.handlers.change)fn({target:{id:'cut-advisor',value:'sin'}});
+ assert.equal(a.run('cutGroup'),null);
+ assert.match(a.node('main').innerHTML,/No hay grupos disponibles para el asesor seleccionado/);
+ assert.doesNotMatch(a.node('main').innerHTML,/data-export-cut|Guardar arqueo y cerrar corte/);
+ a.run("pickCutGroup(33);render()");
+ assert.equal(a.run('cutAdvisorFilter'),'beto');
+ assert.match(a.node('main').innerHTML,/name="group" value="33"/);
+ assert.doesNotMatch(a.node('main').innerHTML,/CORTE ANA/);
+ a.run("window.AmorRemote.admin=false;workAdvisorId='ana';activeGroupId=null;render()");
+ assert.doesNotMatch(a.node('main').innerHTML,/CORTE BETO|Beto/);
+ assert.match(a.node('main').innerHTML,/id="cut-advisor" disabled/);
+ assert.throws(()=>a.run('pickCutGroup(33)'),/Selecciona el asesor/);
+});

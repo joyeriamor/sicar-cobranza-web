@@ -199,3 +199,9 @@ footer{align-items:center}
 .routes-filter-panel label{margin-top:0;min-width:0}
 .routes-filter-panel select{min-height:42px}
 @media(max-width:760px){.routes-filter-panel{grid-template-columns:minmax(0,1fr);gap:10px;padding:15px}}
+
+/* Arqueo: the advisor and its exact cut remain visible together. */
+.cut-filters{width:100%;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:16px}
+.cut-filters label{min-width:0;margin-top:0}
+.cut-filters select{min-height:42px}
+@media(max-width:760px){.cut-filters{grid-template-columns:minmax(0,1fr)}}
