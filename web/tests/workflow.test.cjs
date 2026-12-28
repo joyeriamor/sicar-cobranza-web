@@ -17,6 +17,54 @@ function capture(a,sale,type,payment,applied='1200',folio='NC-004'){
  for(const [id,value] of Object.entries({'op-type':type,'op-note':'0','op-credit-folio':folio,'op-applied':applied,'op-exchange':'0','op-consigna':'0','op-special':'0','op-payment':payment,'op-method':'Efectivo','op-notes':'Prueba'}))a.node(id).value=value;
  return a.run('submitOperation({preventDefault(){}})');
 }
+test('Autoajuste actualiza nota y abono del formulario y guarda el importe real',()=>{
+ const a=start();
+ a.run("activeSale=sales[0];activeSale.amount=5000;activeOperation=undefined;");
+ for(const [id,value] of Object.entries({'op-type':'Consigna','op-note':'4100','op-payment':'1000','op-credit-folio':'NC-004','op-method':'Efectivo'}))a.node(id).value=value;
+ a.run('previewOperation()');
+ assert.match(a.node('op-result').innerHTML,/Nota de crédito ajustada/);
+ a.run('applyOperationAutoAdjustment()');
+ assert.equal(a.node('op-note').value,'4000');assert.equal(a.node('op-payment').value,'650');
+ assert.equal(a.run('operationInput().pago'),'1000');
+ a.run('submitOperation({preventDefault(){}})');
+ assert.equal(a.run('ledger.operations[0].nota'),4000);
+ assert.equal(a.run('ledger.operations[0].pagoCliente'),650);
+ assert.equal(a.run('ledger.payments[0].amount'),650);
+ assert.equal(a.run('ledger.commissions[0].amount'),150);
+});
+test('Autoajuste de nota cero conserva la base hasta que se modifica el pago visible',()=>{
+ const a=start();
+ a.run("activeSale=sales[0];activeSale.amount=990;activeOperation=undefined;");
+ for(const [id,value] of Object.entries({'op-type':'Consigna','op-note':'0','op-payment':'1000','op-credit-folio':'NC-004','op-method':'Efectivo'}))a.node(id).value=value;
+ a.run('applyOperationAutoAdjustment()');
+ assert.equal(a.node('op-payment').value,'650');
+ assert.equal(a.run('AmorRules.calcular(operationInput()).montoNeto'),1000);
+ a.node('op-payment').value='400';
+ assert.equal(a.run('AmorRules.calcular(operationInput()).montoNeto'),990);
+ assert.equal(a.run('AmorRules.calcular(operationInput()).pagoCliente'),400);
+});
+test('En un pendiente el autoajuste envía el múltiplo original y muestra solo el abono restante',async()=>{
+ const a=start();
+ a.run("activeSale=sales[0];activeSale.amount=5000;activeOperation=undefined;");
+ for(const [id,value] of Object.entries({'op-type':'Consigna','op-note':'4100','op-payment':'100','op-method':'Efectivo'}))a.node(id).value=value;
+ a.run('submitOperation({preventDefault(){}})');
+ a.node('op-sale').value='1';
+ a.run(`var requests=[];
+  ledger.operations[0].revision=3;
+  window.AmorRemote={live:true,admin:false,async command(action,data){requests.push({action,data});return {id:1};}};
+  setWorkspace('demo-advisor',1);loadOperation();`);
+ a.node('op-group').value='1';
+ a.node('op-payment').value='1000';
+ a.node('op-credit-folio').value='NC-004';
+ a.run('applyOperationAutoAdjustment()');
+ assert.equal(a.node('op-note').value,'4000');
+ assert.equal(a.node('op-payment').value,'550');
+ await a.run('submitRemoteOperation()');
+ assert.equal(a.run('requests[0].action'),'cobro.guardar');
+ assert.equal(a.run('requests[0].data.pago'),'1000');
+ assert.equal(a.run('requests[0].data.nota'),4100);
+ assert.equal(a.run('requests[0].data.version'),3);
+});
 for(const type of ['Especial','Consigna'])test(`Marca la comisión de ${type} al confirmar la liquidación`,()=>{
  const a=start();
  a.run("var avisos=[];confirm=mensaje=>{avisos.push(mensaje);return true;};");

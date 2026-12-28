@@ -59,6 +59,24 @@ test('Abono superior al saldo se topa; liquidada no recibe otro',()=>{
 test('Nota total marca devolución sin comisión',()=>{const r=calc('Consigna',2000,{nota:2000});assert.equal(r.esDevTodo,true);assert.equal(r.saldo,0);assert.equal(r.comisionElegible,false);});
 test('Nota superior se limita a venta',()=>assert.equal(calc('Consigna',2000,{nota:2500}).nota,2000));
 test('Consigna autoajuste 990 a 1000; no persiste pago ficticio de 1000',()=>{const r=calc('Consigna',990,{pago:1000});assert.equal(r.montoNeto,1000);assert.equal(r.pagoCliente,650);assert.equal(r.abonoActual,650);assert.equal(r.autoAjuste,true);assert.equal(r.saldo,0);});
+test('Autoajuste de Consigna con venta 5000, nota 4100 y captura 1000',()=>{
+ const r=calc('Consigna',5000,{nota:4100,pago:1000});
+ assert.equal(r.autoAjuste,true);assert.equal(r.nota,4000);assert.equal(r.montoNeto,1000);
+ assert.equal(r.gananciaVendedora,350);assert.equal(r.comisionPromotora,150);
+ assert.equal(r.pagoCliente,650);assert.equal(r.abonoActual,650);assert.equal(r.saldo,0);
+ assert.equal(r.comisionElegible,true);
+ for(const pago of [900,950,1001])assert.equal(calc('Consigna',5000,{nota:4100,pago}).autoAjuste,false);
+});
+test('Autoajuste en pendiente conserva abonos anteriores y no reabre liquidadas',()=>{
+ for(const acumulado of [0,100,650]){
+  const r=calc('Consigna',5000,{nota:4100,pago:1000,existe:true,netoAjustado:900,saldoGuardado:900-acumulado,acumulado});
+  assert.equal(r.autoAjuste,true);assert.equal(r.nota,4000);assert.equal(r.pagoCliente,650);
+  assert.equal(r.abonoActual,650-acumulado);assert.equal(r.saldo,0);assert.equal(r.comisionPromotora,150);
+ }
+ assert.throws(()=>calc('Consigna',5000,{nota:4100,pago:1000,existe:true,netoAjustado:900,saldoGuardado:100,acumulado:800}),/pago acumulado supera/);
+ const closed=calc('Consigna',5000,{nota:4100,pago:1000,existe:true,netoAjustado:900,saldoGuardado:0,acumulado:900});
+ assert.equal(closed.autoAjuste,false);assert.equal(closed.nota,4100);assert.equal(closed.abonoActual,0);
+});
 test('Base autoajustada se conserva en siguiente captura',()=>{const r=calc('Consigna',990,{existe:true,netoAjustado:1000,acumulado:650});assert.equal(r.comisionPromotora,150);assert.equal(r.abonoActual,0);assert.equal(r.saldo,0);});
 test('Especial requiere liquidar para generar comisión',()=>{
  const r=calc('Especial',2000,{aplicado:1200,pago:500});assert.equal(r.comisionPromotora,120);assert.equal(r.saldo,700);assert.equal(r.comisionElegible,false);

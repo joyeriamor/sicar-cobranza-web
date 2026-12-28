@@ -39,6 +39,7 @@ function operationDialog(){
   document.getElementById('operation-form').addEventListener('input',previewOperation);
   document.getElementById('op-sale').addEventListener('change',loadOperation);
   document.getElementById('op-type').addEventListener('change',previewOperation);
+  for(const id of ['op-note','op-payment'])document.getElementById(id).addEventListener('change',applyOperationAutoAdjustment);
   document.getElementById('op-correct').addEventListener('click',()=>loadOperation(true));
   const dialog=document.getElementById('operation-dialog');
   document.querySelectorAll('[data-close-operation]').forEach(b=>b.addEventListener('click',()=>{
@@ -47,7 +48,7 @@ function operationDialog(){
   dialog.addEventListener('cancel',event=>{if(dialog.dataset.saving)event.preventDefault();});
   document.getElementById('operation-form').addEventListener('submit',submitOperation);
 }
-let activeSale,activeOperation,correctingOperation=false;
+let activeSale,activeOperation,correctingOperation=false,operationAutoAdjustment;
 function openOperation(id,correction=false){
   if(workSales().find(s=>s.id===Number(id))?.cancelledOn){toast('Este folio está cancelado.');return;}
   const list=workSales().filter(s=>!s.cancelledOn);
@@ -63,6 +64,7 @@ function openOperation(id,correction=false){
   loadOperation(correction);document.getElementById('operation-dialog').showModal();
 }
 function loadOperation(correction=false){
+  operationAutoAdjustment=undefined;
   activeSale=sales.find(s=>s.id===Number(document.getElementById('op-sale').value));activeOperation=operationFor(activeSale);
   const prior=activeOperation;
   const remote=window.AmorRemote?.live;
@@ -98,7 +100,29 @@ function loadOperation(correction=false){
 }
 function operationInput(){
   const val=id=>document.getElementById(id).value;
-  return {monto:activeSale.amount,tipo:val('op-type'),nota:val('op-note'),aplicado:val('op-applied'),pase:val('op-exchange'),consigna:val('op-consigna'),especial:val('op-special'),pago:val('op-payment'),acumulado:activeOperation?.pagoCliente||0,existe:!!activeOperation&&!correctingOperation,netoAjustado:correctingOperation?undefined:activeOperation?.montoNeto,saldoGuardado:activeOperation?.saldo,comisionEsperaLiquidacion:activeOperation?.comisionEsperaLiquidacion,correccion:correctingOperation};
+  const type=val('op-type'),payment=val('op-payment'),a=operationAutoAdjustment;
+  let note=val('op-note');
+  const keep=!!a&&a.sale===activeSale&&a.operation===activeOperation&&a.correction===correctingOperation&&a.type===type&&a.adjustedNote===note&&a.adjustedPayment===payment;
+  if(!keep){
+    if(a&&a.sale===activeSale&&a.operation===activeOperation&&activeOperation&&!correctingOperation){
+      note=String(activeOperation.nota);document.getElementById('op-note').value=note;
+    }
+    operationAutoAdjustment=undefined;
+  }
+  return {monto:activeSale.amount,tipo:type,nota:keep?a.note:note,aplicado:val('op-applied'),pase:val('op-exchange'),consigna:val('op-consigna'),especial:val('op-special'),pago:keep?a.payment:payment,acumulado:activeOperation?.pagoCliente||0,existe:!!activeOperation&&!correctingOperation,netoAjustado:correctingOperation?undefined:activeOperation?.montoNeto,saldoGuardado:activeOperation?.saldo,comisionEsperaLiquidacion:activeOperation?.comisionEsperaLiquidacion,correccion:correctingOperation};
+}
+// Preserve the trigger for the authoritative calculation while displaying the
+// adjusted note and actual cash amount, as in the desktop application.
+function applyOperationAutoAdjustment(){
+  let r;
+  const input=operationInput();
+  try{r=AmorRules.validarRegistro(input);}catch{return;}
+  if(!r.autoAjuste||operationAutoAdjustment)return;
+  const note=document.getElementById('op-note'),payment=document.getElementById('op-payment');
+  const adjustedNote=String(r.nota),adjustedPayment=String(r.abonoActual);
+  operationAutoAdjustment={sale:activeSale,operation:activeOperation,correction:correctingOperation,type:input.tipo,note:input.nota,payment:input.pago,adjustedNote,adjustedPayment};
+  note.value=adjustedNote;payment.value=adjustedPayment;
+  previewOperation();
 }
 function needsCreditFolio(result){
   const eligible=result.tipo==='Consigna'&&result.saldo===0;
@@ -139,7 +163,7 @@ function previewOperation(){
     const commissionMessage=removesCommission?'La comisión pendiente se quitará al guardar.'
       :r.informativo?'Concepto informativo: no genera comisión.'
       :r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.';
-    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.tipo==='Regalo'?0:r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${commissionMessage}</p>${r.autoAjuste?'<p class="notice">Se aplicó el autoajuste al mínimo capturado, como en el programa original.</p>':''}${activeOperation&&!correctingOperation?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir los datos.</p>':''}`;
+    document.getElementById('op-result').innerHTML=`<dl class="calculation">${[...(r.autoAjuste?[['Nota de crédito ajustada',mxn(r.nota),true]]:[]),['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.tipo==='Regalo'?0:r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${commissionMessage}</p>${r.autoAjuste?`<p class="notice"><strong>Autoajuste:</strong> nota de crédito ${mxn(Number(input.nota))} → ${mxn(r.nota)}. Venta neta ${mxn(r.montoNeto)}; ${correctingOperation?'pago corregido':'abono real de hoy'} ${mxn(r.abonoActual)}. Se guardará el importe real, no el múltiplo capturado.</p>`:''}${activeOperation&&!correctingOperation&&!r.autoAjuste?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir los datos.</p>':''}`;
     error.textContent='';save.disabled=!!activeOperation&&activeOperation.saldo===0&&!correctingOperation;
   }catch(e){
     error.textContent=e.message;
@@ -152,6 +176,7 @@ function previewOperation(){
 }
 function submitOperation(event){
   event.preventDefault();
+  applyOperationAutoAdjustment();
   if(window.AmorRemote?.live)return submitRemoteOperation();
   try{
     if(sales.find(s=>s.id===activeSale.id)?.cancelledOn)throw new Error('Este folio está cancelado.');
@@ -216,6 +241,7 @@ async function submitRemoteOperation(){
     if(sales.find(s=>s.id===sale.id)?.cancelledOn)throw new Error('Este folio está cancelado.');
     const group=Number(document.getElementById('op-group').value);
     if(!canWriteInGroup(group))throw new Error('Selecciona este grupo como grupo de trabajo para registrar cobros.');
+    applyOperationAutoAdjustment();
     const data=operationInput();
     const preview=AmorRules.validarRegistro(data);
     const creditNoteFolio=readCreditFolio(preview);

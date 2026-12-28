@@ -28,7 +28,7 @@
     let ingresado=manual?centavos(input.pago):0;
     let importeSinRedondear;
     let auto=false;
-    if(!input.existe&&['Consigna','Promotora 50%'].includes(tipo)&&manual&&neto<100000&&ingresado>neto&&ingresado>=100000&&ingresado%100000===0){
+    if((!input.existe||input.saldoGuardado!==0)&&['Consigna','Promotora 50%'].includes(tipo)&&manual&&neto<100000&&ingresado>neto&&ingresado>=100000&&ingresado%100000===0){
       neto=ingresado;base=neto;nota=positivo(monto-neto);auto=true;
     }
     if(tipo==='Consigna'||tipo==='Consigna/PXC'){
@@ -57,6 +57,7 @@
     }else if(tipo==='Regalo')total=0;
     const conservaTotal=(tipo==='Especial'&&base>0)||tipo==='Especial/Consigna'||(tipo==='Consigna'&&input.saldoGuardado===0);
     if(conservaTotal&&input.existe&&!input.correccion&&input.saldoGuardado!=null)total=previo+centavos(input.saldoGuardado);
+    if(auto&&previo>total)throw new Error('El pago acumulado supera el total del autoajuste. Usa Modificar cobro para revisar el importe.');
     const antes=positivo(total-previo);
     if(['Consigna','Especial'].includes(tipo)&&importeSinRedondear>previo&&total>importeSinRedondear
       &&ingresado>=Math.round(importeSinRedondear)-previo)ingresado=antes;
