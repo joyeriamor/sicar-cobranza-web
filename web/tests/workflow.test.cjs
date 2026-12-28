@@ -17,6 +17,13 @@ function capture(a,sale,type,payment,applied='1200',folio='NC-004'){
  for(const [id,value] of Object.entries({'op-type':type,'op-note':'0','op-credit-folio':folio,'op-applied':applied,'op-exchange':'0','op-consigna':'0','op-special':'0','op-payment':payment,'op-method':'Efectivo','op-notes':'Prueba'}))a.node(id).value=value;
  return a.run('submitOperation({preventDefault(){}})');
 }
+test('La cobranza en producción no muestra la marca del proveedor en indicadores ni captura',()=>{
+ const a=start();a.node('op-sale').value='1';
+ a.run("window.AmorRemote={live:true,admin:true};loadOperation();");
+ assert.doesNotMatch(a.run('stats()'),/supabase/i);
+ assert.equal(a.node('op-context').textContent,'');
+ assert.equal(a.node('op-context').hidden,true);
+});
 test('Autoajuste actualiza nota y abono del formulario y guarda el importe real',()=>{
  const a=start();
  a.run("activeSale=sales[0];activeSale.amount=5000;activeOperation=undefined;");

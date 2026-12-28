@@ -29,6 +29,16 @@ function setup(rpc) {
   return {browser, remote:browser.window.AmorRemote, api:{rpc}};
 }
 
+test('oculta la marca del proveedor en errores técnicos y mantiene el mensaje de validación',async()=>{
+ let message='Supabase connection error';
+ const {remote,api}=setup(name=>name==='sicar_estado_incremental'
+  ?{data:{blocks:initialBlocks,removed:[]}}:{error:{code:'22023',message}});
+ await remote.activate(api,'admin',()=>true);
+ await assert.rejects(remote.command('group.create',{}),/No se pudo completar la operación/);
+ message='Selecciona un asesor.';
+ await assert.rejects(remote.command('group.create',{}),/Selecciona un asesor/);
+});
+
 test('sincroniza bloques nuevos y borrados después de guardar y limpia las firmas al salir',async () => {
   const full = {...initialBlocks,
     'sales:1':['second',[{id:33,fecha:'2026-09-07'}]],

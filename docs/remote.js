@@ -8,6 +8,8 @@
   let snapshot = null;
   let incrementalAvailable = true;
   const retryKeys = new Map();
+  // Keep provider-specific technical errors out of user-facing messages.
+  const userMessage = (message, fallback) => !message || /supabase/i.test(message) ? fallback : message;
 
   function fromServer(rows) {
     const groups = rows.groups.map(g => ({id:g.id, name:g.nombre, advisor:String(g.id_asesor),
@@ -211,7 +213,7 @@
       if (error) {
         if (/^[0-9A-Z]{5}$/.test(error.code || '') && !error.code.startsWith('08')) retryKeys.delete(signature);
         const message = /^[0-9A-Z]{5}$/.test(error.code || '')
-          ? error.message : 'No se recibió confirmación. Vuelve a enviar los mismos datos para comprobar el guardado.';
+          ? userMessage(error.message,'No se pudo completar la operación. Revisa la conexión y vuelve a intentarlo.') : 'No se recibió confirmación. Vuelve a enviar los mismos datos para comprobar el guardado.';
         throw new Error(message);
       }
       try {
@@ -224,7 +226,7 @@
         }
         show(next,action==='operation.reset');
       } catch {
-        throw new Error('Supabase confirmó el guardado. Reintenta con los mismos datos para actualizar la pantalla.');
+        throw new Error('El sistema confirmó el guardado. Reintenta con los mismos datos para actualizar la pantalla.');
       }
       retryKeys.delete(signature);
       return result;
@@ -239,7 +241,7 @@
     if (role !== 'admin') throw new Error('Esta consulta requiere acceso de administrador.');
     const {data,error} = await connection.from('perfiles').select('id,usuario,nombre,rol,activo').order('usuario');
     if (ticket !== generation) return [];
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(userMessage(error.message,'No se pudo consultar las cuentas. Intenta de nuevo.'));
     return data;
   }
 
@@ -258,7 +260,7 @@
     if(to)query=query.lt('fecha',new Date(Date.parse(to+'T00:00:00-06:00')+86400000).toISOString());
     const {data,error,count}=await query.order('id',{ascending:false}).range(offset,offset+99);
     if(ticket!==generation||advisor!==workAdvisorId)throw new Error('El contexto de trabajo cambió.');
-    if(error)throw new Error(error.message);
+    if(error)throw new Error(userMessage(error.message,'No se pudo consultar la bitácora. Intenta de nuevo.'));
     return {entries:data.map(a=>({id:a.id,date:a.fecha,group:a.id_grupo,actor:a.id_usuario,actorName:a.autor?.nombre||a.autor?.usuario||null,actorUsername:a.autor?.usuario||null,action:a.accion,before:a.antes,after:a.despues})),count};
   }
 
@@ -267,7 +269,7 @@
     const ticket=generation;
     const {data,error}=await client.rpc('sicar_comision_asesor',{grupo:group});
     if(ticket!==generation||role!=='admin')throw new Error('La sesión cambió.');
-    if(error)throw new Error(error.message);
+    if(error)throw new Error(userMessage(error.message,'No se pudo consultar la comisión. Intenta de nuevo.'));
     return data;
   }
 

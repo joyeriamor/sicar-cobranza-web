@@ -343,7 +343,7 @@ document.addEventListener('submit',async event=>{
   }else if(action==='admin.group.remove'){
    toast('Grupo eliminado. Los folios originales siguen disponibles para cobrar.');
   }else{
-   toast(remote?'Operación guardada en Supabase.':'Operación guardada en este navegador.');
+   toast(remote?'Operación guardada correctamente.':'Operación guardada en este navegador.');
   }
   if(remote&&action==='profile.set')void loadUsers().catch(error=>toast(error.message));
  }catch(e){form.querySelector('.management-error').textContent=e.message;}
@@ -400,7 +400,7 @@ async function runManagementCommand(action,data){
   const record=(action==='overdue.pay'?ledger.overdue:ledger.commissions).find(row=>row.id===data.id);
   if(!canWriteInGroup(record?.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
   const result=await window.AmorRemote.command(action,data);
-  toast('Operación guardada en Supabase.');
+  toast('Operación guardada correctamente.');
   return result;
  }
  return commitCommand(action,data);

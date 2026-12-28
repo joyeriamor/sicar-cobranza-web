@@ -5,9 +5,10 @@
   const auth=byId('auth-screen'),app=byId('application'),status=byId('auth-status'),form=byId('auth-form'),submit=byId('auth-submit');
   let client=null,sequence=0,sessionUser=null,changingPassword=false;
   let mode=window.location?.hash==='#activar'?'setup':'login';
+  const userMessage=(message,fallback='No se pudo completar la operación. Intenta de nuevo.')=>!message||/supabase/i.test(message)?fallback:message;
 
   function setStatus(message,error=false){
-    status.textContent=message;
+    status.textContent=error?userMessage(message):message;
     status.dataset.error=String(error);
   }
 
@@ -38,7 +39,7 @@
     byId('session-role').textContent=role==='admin'?'Administrador':'Usuario';
     byId('session-avatar').textContent=name.trim().slice(0,2).toUpperCase();
     byId('session-sidebar').textContent='Operación de SICAR Cobranza';
-    byId('session-footer').textContent='SICAR Cobranza · Supabase';
+    byId('session-footer').textContent='SICAR Cobranza';
     if(typeof requireWorkspace==='function')requireWorkspace(role);
   }
 
@@ -103,7 +104,7 @@
       });
     }catch{throw new Error('No se pudo conectar al servicio de cuentas. Intenta de nuevo.');}
     const result=await response.json().catch(()=>null);
-    if(!response.ok||!result?.username)throw new Error(result?.error||'No se pudo completar la operación de la cuenta.');
+    if(!response.ok||!result?.username)throw new Error(userMessage(result?.error,'No se pudo completar la operación de la cuenta.'));
     return result;
   }
 
@@ -195,7 +196,7 @@
       if(error)throw new Error('No se pudo cambiar la contraseña. Inicia sesión de nuevo y vuelve a intentarlo.');
       passwordForm.reset();
       feedback.textContent='Contraseña actualizada.';
-    }catch(error){feedback.textContent=error.message;}
+    }catch(error){feedback.textContent=userMessage(error.message);}
     finally{changingPassword=false;button.disabled=false;}
   });
 

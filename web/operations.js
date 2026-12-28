@@ -12,7 +12,7 @@ try{
   }
 }catch{ledgerError='No se pudo leer el registro local. No se sobrescribirán los datos; revisa el almacenamiento del navegador.';}
 function saveLedger(next){
-  if(window.AmorRemote?.live)throw new Error('El registro de producción se guarda en Supabase.');
+  if(window.AmorRemote?.live)throw new Error('Los datos de operación no se guardan localmente.');
   if(ledgerError)throw new Error(ledgerError);
   if(localStorage.getItem(ledgerKey)!==ledgerRaw)throw new Error('Los datos cambiaron en otra pestaña. Recarga la página antes de guardar.');
   next={...next,version:2,revision:ledger.revision+1};
@@ -83,7 +83,8 @@ function loadOperation(correction=false){
   document.getElementById('op-payment-help').hidden=!correctingOperation;
   document.getElementById('op-payment').placeholder=correctingOperation?'Importe realmente pagado':prior?'Importe del nuevo abono':'Sugerir liquidación inicial';
   document.getElementById('op-payment').disabled=!!prior&&prior.saldo===0&&!correctingOperation;
-  document.getElementById('op-context').textContent=correctingOperation?'La corrección conserva el grupo original y registra la diferencia en el historial.':remote?'Cobranza en Supabase.':'Vista de prueba · Guardado local.';
+  document.getElementById('op-context').textContent=correctingOperation?'La corrección conserva el grupo original y registra la diferencia en el historial.':remote?'':'Vista de prueba · Guardado local.';
+  document.getElementById('op-context').hidden=!!remote&&!correctingOperation;
   document.getElementById('op-save').textContent=correctingOperation?'Guardar corrección':remote?'Guardar cobro':'Guardar cobro de prueba';
   document.getElementById('op-type').value=prior?.tipo||'Consigna';
   document.getElementById('op-type').disabled=!!prior&&!correctingOperation;

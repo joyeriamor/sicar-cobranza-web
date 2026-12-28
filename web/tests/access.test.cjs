@@ -28,6 +28,16 @@ function authHarness({profile={nombre:'Ana',usuario:'ana',rol:'admin',activo:tru
    }};
 }
 test('Sin sesión se muestra login y se oculta aplicación',()=>{const a=authHarness();assert.equal(a.node('application').hidden,true);assert.equal(a.node('auth-screen').hidden,false);});
+test('El pie de página no muestra el proveedor de datos al iniciar sesión',async()=>{
+ const a=authHarness();await a.submit();
+ assert.equal(a.node('session-footer').textContent,'SICAR Cobranza');
+ assert.match(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),/id="session-footer">SICAR Cobranza<\/span>/);
+});
+test('Un error técnico del proveedor en el acceso no se muestra al usuario',async()=>{
+ const a=authHarness();a.client.auth.getUser=async()=>{throw new Error('Supabase connection error');};await a.submit();
+ assert.doesNotMatch(a.node('auth-status').textContent,/supabase/i);
+ assert.match(a.node('auth-status').textContent,/No se pudo completar/);
+});
 test('Login válido verifica usuario y perfil activo',async()=>{const a=authHarness();a.node('auth-user').value='ANA';a.node('auth-password').value='Secret-input';await a.submit();assert.equal(a.signIns,1);assert.equal(a.logins[0].email,'ana@cuentas-sicar.invalid');assert.equal(a.reads,1);assert.equal(a.node('application').hidden,false);assert.equal(a.node('session-name').textContent,'Ana');assert.equal(a.node('auth-password').value,'');assert.equal(a.store.size,0);});
 test('Credenciales inválidas no abren aplicación',async()=>{const a=authHarness({invalid:true});a.node('auth-password').value='invalid';await a.submit();assert.equal(a.node('application').hidden,true);assert.equal(a.reads,0);assert.equal(a.node('auth-password').value,'');assert.match(a.node('auth-status').textContent,/No se pudo iniciar/);});
 for(const profile of [null,{nombre:'Ana',rol:'admin',activo:false},{nombre:'Ana',rol:'otro',activo:true}])test('Cuenta sin permiso activo no entra: '+JSON.stringify(profile),async()=>{const a=authHarness({profile});await a.submit();assert.equal(a.node('application').hidden,true);assert.match(a.node('auth-status').textContent,/no tiene acceso/);});
