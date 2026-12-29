@@ -9,7 +9,7 @@ function start(storage=new Map()){
  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){},remove(){}},addEventListener(){},querySelector:s=>node(s==='form'?'work-form':s),reset(){},focus(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
  const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelector:node,querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
  const context=vm.createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},location:{hash:''},window:{addEventListener(){},scrollTo(){}},setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout(){},console,Intl,Date,crypto:{randomUUID:()=>String(Math.random())},confirm:()=>true});
- for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','reports.js','cut-export.js','commissions.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
+ for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','reports.js','cut-export.js','commissions.js','admin.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  return {run:s=>vm.runInContext(s,context),node,storage,handlers};
 }
 function capture(a,sale,type,payment,applied='1200',folio='NC-004'){
@@ -730,4 +730,21 @@ test('Arqueo filtra por asesor y conserva el corte, exportaciones y permisos cor
  assert.doesNotMatch(a.node('main').innerHTML,/CORTE BETO|Beto/);
  assert.match(a.node('main').innerHTML,/id="cut-advisor" disabled/);
  assert.throws(()=>a.run('pickCutGroup(33)'),/Selecciona el asesor/);
+});
+
+test('El editor de corte reúne movimientos por ID exacto y no abre acceso a operadores',()=>{
+ const a=start();
+ a.run(`window.AmorRemote={live:true,admin:true};ledger.groups[0].open=false;ledger.groups[0].closedAt='2026-12-07T18:00:00Z';
+  ledger.groups.push({...ledger.groups[0],id:99});ledger.operations.push({id:5,sale:sales[0].id,group:1,tipo:'Especial',pagoCliente:500,saldo:100,date:'2026-12-01'});
+  ledger.operations.push({id:6,sale:sales[1].id,group:99,tipo:'Consigna',pagoCliente:200,saldo:0,date:'2026-12-01'});
+  cutEditGroup='1';adminTab='cutEditor';`);
+ assert.equal(a.run("cutEditRows('collection',1).length"),1);
+ assert.match(a.run('cutEditorView()'),/Editar|Arqueo y gastos/);
+ assert.match(a.run('cutEditorView()'),/conserva su fecha de cierre/);
+ assert.match(a.run('cutEditorView()'),/data-cut-edit-record="5"/);
+ assert.doesNotMatch(a.run('cutEditorView()'),/data-cut-edit-record="6"/);
+ assert.match(a.run('cutView()'),/data-admin-cut="1"/);
+ a.run('window.AmorRemote.admin=false');
+ assert.equal(a.run('cutEditorView()'),'');
+ assert.doesNotMatch(a.run('cutView()'),/data-admin-cut=/);
 });

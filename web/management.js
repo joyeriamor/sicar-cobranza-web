@@ -186,6 +186,7 @@ function groupsView(){
     <input type="hidden" name="group" value="${g.id}"><input name="name" aria-label="Nuevo nombre de ${esc(g.name)}" required maxlength="100">
     <button class="button secondary">Guardar</button><p class="management-error" role="alert"></p></form>`:'Bloqueado'}</td>`:''}
   <td><div class="commission-actions"><button class="table-action" data-cut="${g.id}">Ver corte ↗</button>
+    ${window.AmorRemote?.admin?`<button class="table-action" data-admin-cut="${g.id}">Editar corte</button>`:''}
     ${window.AmorRemote?.admin&&!g.open&&g.closedAt?`<button class="table-action" data-admin-reopen="${g.id}">Reabrir corte</button>`:''}</div></td></tr>`).join('');
  return head('Grupos y asesores','Usa un grupo abierto o crea un corte nuevo. Los cortes cerrados conservan su historial.')
   +selector+(advisorForm||groupForm?`<div class="report-grid">${advisorForm}${groupForm}</div>`:'')+advisorRoutes
@@ -236,7 +237,7 @@ function cutView(){
   <label>Asesor<select id="cut-advisor" ${limited?'disabled':''}>${limited?(advisors.length?'':'<option value="">Selecciona un asesor de trabajo</option>'):'<option value="">Todos los asesores</option>'}${advisors.map(a=>`<option value="${esc(a.id)}" ${cutAdvisorFilter===String(a.id)?'selected':''}>${esc(advisorCaption(a))}</option>`).join('')}</select></label>
   <label>Grupo / corte<select id="cut-group" ${g?'':'disabled'}>${groups.length?groups.map(item=>`<option value="${esc(item.id)}" ${item.id===cutGroup?'selected':''}>${esc(groupCaption(item))}</option>`).join(''):'<option value="">Sin cortes disponibles</option>'}</select></label>
  </div>`;
- let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.')
+ let html=head('Arqueo y cierres','El importe se calcula desde los movimientos del grupo; los gastos se restan antes de conciliar.',g&&window.AmorRemote?.admin?`<button class="button primary" data-admin-cut="${g.id}">Editar corte</button>`:'')
   +`<section class="panel report-card">${controls}`;
  if(!g)return html+'<p class="empty">No hay grupos disponibles para el asesor seleccionado.</p></section>';
  const close=ledger.closings.find(c=>c.group===g.id),r=close?.report||AmorWorkflow.summary(ledger,g.id);
@@ -419,7 +420,7 @@ const auditActions=Object.freeze({
  'overdue.create':'Registro de comisión atrasada','overdue.pay':'Pago de comisión atrasada','bonus.register':'Registro de bono',
  'profile.bootstrap':'Activación del administrador','profile.create':'Alta de usuario','profile.set':'Cambio de permisos de usuario',
  'admin.tickets':'Cambio de configuración de tickets','admin.record.edit':'Corrección administrativa',
- 'admin.record.delete':'Eliminación de registro','operation.reset':'Reinicio de datos de operación'
+ 'admin.cut.edit':'Edición de corte','admin.cut.delete':'Eliminación administrativa del corte','admin.record.delete':'Eliminación de registro','operation.reset':'Reinicio de datos de operación'
 });
 const auditLabels=Object.freeze({
  cobranza:'Cobro',cobro:'Cobro',comision:'Comisión',comisiones:'Comisiones',abono:'Abono',movimiento:'Importe del movimiento',
@@ -439,7 +440,7 @@ const auditLabels=Object.freeze({
  grupo:'Grupo / corte',grupo_origen:'Grupo de origen',destino:'Grupo de destino',grupo_eliminado:'Grupo eliminado',
  asesor:'Asesor',monto_otorgado:'Monto otorgado',pago:'Pago',total_deuda:'Total de deuda',
  saldo_restante:'Saldo restante',monto_abono:'Importe del abono',costo:'Costo',mes:'Mes',
- clave_bono:'Clave de bono',guardado:'Guardado',id_venta:'Folio',id_grupo:'Grupo / corte',
+ motivo:'Motivo de corrección',tipo_registro:'Tipo de registro',registro:'Registro',clave_bono:'Clave de bono',guardado:'Guardado',id_venta:'Folio',id_grupo:'Grupo / corte',
  id_asesor:'Asesor',id_cobranza:'Folio del cobro',id_diferencia:'Folio de la diferencia',
  es_correccion:'Corrección',cobro_movido:'Cobro trasladado',comision_espera_liquidacion:'Comisión en espera de liquidación'
 });
@@ -474,7 +475,7 @@ function auditFields(value,path=[],out=new Map()){
  return out;
 }
 function auditReference(a){
- const d=a.after||{},b=a.before||{},c=d.cobranza||d.cobro||b.cobranza||b.cobro||d.abono||b.abono||d;
+ const d=a.after?.registro||a.after||{},b=a.before?.registro||a.before||{},c=d.cobranza||d.cobro||b.cobranza||b.cobro||d.abono||b.abono||d;
  const commission=d.comision||b.comision||d;
  const operation=auditFind(ledger.operations,commission.id_cobranza);
  const sale=auditFind(ledger.sales,c.id_venta??d.venta??operation?.sale??b.id_venta);
@@ -490,6 +491,8 @@ function auditSummary(a){
  switch(a.action){
   case 'cobro.guardar':case 'cobro.corregir':
    add('Movimiento:',d.movimiento);add('Pago acumulado:',c.pago_cliente);add('Saldo:',c.saldo);if(b.comision&&!d.comision)parts.push('Comisión retirada');else if(!b.comision&&d.comision)parts.push('Comisión generada');break;
+  case 'admin.cut.edit':case 'admin.cut.delete':
+   if(d.motivo)parts.push('Motivo: '+d.motivo);if(d.arqueo)add('Importe actualizado:',d.arqueo.importe_corte);break;
   case 'group.close':add('Importe del corte:',d.importe_corte);add('Total entregado:',d.total_entregado);break;
   case 'commission.batch_pay':case 'commission.batch_select':
    if(d.cantidad!=null)parts.push(d.cantidad+' comisiones');add('Total:',d.total);break;

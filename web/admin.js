@@ -7,7 +7,7 @@ function clearAdminUsers(){
   adminUsers=[];
   selectedAdminUser=null;
   adminRevision++;
-  adminTab='';adminRecordKind='enrollments';adminRecordGroup='';adminRecordQuery='';adminRecordId=null;adminOrigin='';adminDestination='';adminMoveQuery='';adminRemoveGroup='';
+  clearCutEditor();adminTab='';adminRecordKind='enrollments';adminRecordGroup='';adminRecordQuery='';adminRecordId=null;adminOrigin='';adminDestination='';adminMoveQuery='';adminRemoveGroup='';
 }
 
 const roleChoices=role=>`<label>Privilegios<select name="role"><option value="usuario">Usuario</option>
@@ -102,6 +102,7 @@ document.addEventListener('submit',async event=>{
 const adminOptions={
   users:['Usuarios','Crear usuarios y administrar accesos.','Abrir usuarios'],
   advisorCommission:['Comisión del asesor','Consulta privada de la comisión que corresponde a cada corte cerrado.','Consultar comisión'],
+  cutEditor:['Editar corte','Corrige todos los movimientos y el arqueo de un corte desde una sola pantalla.','Editar corte'],
   records:['Correcciones','Editar o eliminar contratos, comisiones, diferencias y recuperaciones.','Abrir correcciones'],
   move:['Corregir grupo','Mover un cobro, abono o registro sin pago al grupo correcto.','Abrir cambio de grupo'],
   tickets:['Tickets de cobro','Configurar la impresión de tickets.'],
@@ -151,13 +152,12 @@ function adminRecords(){
     .localeCompare(String(adminRecordKind==='commissions'?a.paidAt:a.date))||Number(b.id)-Number(a.id));
 }
 
-function adminRecordForm(row){
-  const kind=adminRecordKind;
+function adminRecordFields(row,kind){
   const fields={
     enrollments:()=>adminMoneyField('amount','Costo',row.amount),
     commissions:()=>adminMoneyField('amount','Comisión',row.amount)+field('concept','Concepto','text',row.tipo,'maxlength="200"')
       +field('percent','Porcentaje','number',row.percent,'min="0" max="100" step="1"')
-      +`<label class="admin-paid"><input type="checkbox" name="paid" checked> Comisión pagada</label>`
+      +`<label class="admin-paid"><input type="checkbox" name="paid" ${row.paid?'checked':'disabled'}> Comisión pagada</label>`
       +adminDateField('paidAt','Fecha y hora de pago',row.paidAt,true)
       +`<p class="muted">Venta: ${esc(row.folio||adminReference(row.sale)?.folio||'—')} · Cobranza: ${esc(row.collection??'—')}</p>`,
     overdue:()=>field('folio','Folio','text',row.folio,'maxlength="100"')+adminMoneyField('amount','Comisión a pagar',row.amount)
@@ -172,10 +172,12 @@ function adminRecordForm(row){
       +adminMoneyField('amount','Monto del abono',row.amount)
       +adminOptional('balance','Saldo restante','number',row.balance,'min="0" step="0.01"')
   };
+  return field('name','Cliente','text',row.name||adminReference(row.sale)?.name||'','maxlength="200"')
+    +adminDateField('date',kind==='commissions'?'Fecha y hora de generación':'Fecha y hora',row.date)+fields[kind]();
+}
+function adminRecordForm(row){
   return formBox('admin.record.edit','Editar registro',
-    `<input type="hidden" name="id" value="${esc(row.id)}"><input type="hidden" name="kind" value="${kind}">`
-    +field('name','Cliente','text',row.name||adminReference(row.sale)?.name||'','maxlength="200"')
-    +adminDateField('date',kind==='commissions'?'Fecha y hora de generación':'Fecha y hora',row.date)+fields[kind]());
+    `<input type="hidden" name="id" value="${esc(row.id)}"><input type="hidden" name="kind" value="${adminRecordKind}">`+adminRecordFields(row,adminRecordKind));
 }
 
 function adminCorrectionsView(){
@@ -298,7 +300,7 @@ function adminRemoveView(){
 function administrationView(){
   if(!adminTab)return adminMenu();
   if(adminTab==='users')return usersView();
-  const views={advisorCommission:advisorCommissionView,records:adminCorrectionsView,move:adminMoveView,remove:adminRemoveView,reset:resetOperationForm};
+  const views={cutEditor:cutEditorView,advisorCommission:advisorCommissionView,records:adminCorrectionsView,move:adminMoveView,remove:adminRemoveView,reset:resetOperationForm};
   return adminHeading(adminOptions[adminTab][0])+views[adminTab]();
 }
 
@@ -489,4 +491,182 @@ document.addEventListener('click',async event=>{
   }
   if(window.AmorRemote?.admin&&advisorCommissionResult===result)downloadSicarFile(doc.output('blob'),'Comision_asesor_corte_'+group.id+'.pdf');
  }catch(error){toast(error.message);}finally{button.disabled=false;}
+});
+
+// Editor administrativo: el ID del corte (no el nombre) identifica su historial.
+const cutEditTabs={collection:'Cobros y liquidaciones',payment:'Abonos',commissions:'Comisiones',overdue:'Comisiones atrasadas',
+  differences:'Garantías, diferencias y bonos',recoveries:'Recuperaciones',enrollments:'Inscripciones',closing:'Arqueo y gastos'};
+let cutEditGroup='',cutEditKind='collection',cutEditQuery='',cutEditRecord=null;
+function clearCutEditor(){cutEditGroup='';cutEditKind='collection';cutEditQuery='';cutEditRecord=null;}
+function openCutEditor(group){
+  if(!window.AmorRemote?.admin)return;
+  clearCutEditor();cutEditGroup=String(group);adminTab='cutEditor';
+  if(page==='usuarios')render();else location.hash='usuarios';
+}
+function cutEditRows(kind,group,search=''){
+  const key={collection:'operations',payment:'payments',closing:'closings'}[kind]||kind;
+  return (ledger[key]||[]).filter(r=>String(r.group)===String(group)||(kind==='commissions'&&r.paid&&String(r.paidGroup)===String(group)))
+    .filter(r=>!search||normalize([r.folio||adminReference(r.sale)?.folio,r.name||adminReference(r.sale)?.name,r.tipo,r.method].join(' ')).includes(normalize(search)))
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+const cutEditName=r=>r.name||adminReference(r.sale)?.name||'—';
+const cutEditFolio=r=>r.folio||adminReference(r.sale)?.folio||'—';
+const cutEditAmount=(r,kind)=>kind==='collection'?r.pagoCliente:r.amount;
+function cutEditExpenseRow(expense={}){
+  return `<div class="form-grid" data-cut-expense>${field('expenseConcept','Concepto','text',expense.concept||'','maxlength="200"')}
+    ${adminMoneyField('expenseAmount','Importe',expense.monto??0)}<button type="button" class="table-action" data-cut-remove-expense>Quitar gasto</button></div>`;
+}
+function cutEditForm(row,kind){
+  const isCollection=kind==='collection',isPayment=kind==='payment',isClosing=kind==='closing';
+  const op=isPayment?ledger.operations.find(o=>o.sale===row.sale):row;
+  let fields='';
+  if(isCollection){
+    const sale=adminReference(row.sale);
+    if(sale?.cancelledOn)return '<p class="empty">El folio está cancelado; no se puede cobrar.</p>';
+    fields=adminSelect('tipo','Modalidad',AmorRules.tipos.filter(t=>t!=='Regalo').map(t=>[t,t]),row.tipo)
+      +adminMoneyField('nota','Nota de crédito',row.nota)+adminMoneyField('aplicado','Monto aplicado',row.montoBase)
+      +adminMoneyField('pase','Pase por cambio',row.pase)+adminMoneyField('consigna','Total Consigna mixta',row.input?.consigna||0)
+      +adminMoneyField('especial','Total Especial mixto',row.input?.especial||0)
+      +adminMoneyField('pago','Total pagado corregido (no es un abono nuevo)',row.pagoCliente)
+      +adminSelect('method','Forma del movimiento de corrección',['Efectivo','Transferencia','Tarjeta'].map(t=>[t,t]),
+        ledger.payments.filter(p=>p.sale===row.sale).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0]?.method||'Efectivo')
+      +adminOptional('creditNoteFolio','Folio de nota de crédito (Consigna liquidada)','text',row.creditNoteFolio,'maxlength="80"')
+      +adminOptional('notes','Observaciones','text',row.notes,'maxlength="300"');
+  }else if(isPayment){
+    if(!op)return '<p class="empty">Este abono no tiene un cobro asociado.</p>';
+    fields=adminMoneyField('amount',row.amount<0?'Importe de ajuste (se conserva el signo negativo)':'Importe del abono corregido',Math.abs(row.amount))
+      +adminSelect('method','Forma de pago',['Efectivo','Transferencia','Tarjeta'].map(t=>[t,t]),row.method)
+      +adminDateField('date','Fecha y hora',row.date)
+      +adminOptional('creditNoteFolio','Folio de nota de crédito (si liquida Consigna)','text',op.creditNoteFolio,'maxlength="80"')
+      +adminOptional('notes','Observaciones','text',row.notes,'maxlength="300"');
+  }else if(isClosing){
+    fields=adminMoneyField('cash','Efectivo',row.cash)+adminMoneyField('deposit','Depósitos',row.deposit)
+      +`<div class="expense-list"><h3>Gastos</h3><div id="cut-edit-expenses">${row.expenses.map(cutEditExpenseRow).join('')}</div>
+        <button type="button" class="button secondary" data-cut-add-expense>＋ Agregar gasto</button></div>`;
+  }else{
+    fields=adminRecordFields(row,kind);
+    if(kind==='overdue'||kind==='recoveries')fields+=adminOptional('month','Mes'+(row.month?' (actual: '+esc(row.month)+')':''),'month',/^\d{4}-\d{2}$/.test(row.month||'')?row.month:'');
+    if(kind==='recoveries')fields+=adminOptional('originGroup','Grupo de origen','text',row.originGroup,'maxlength="100"');
+    if(kind==='differences')fields+=adminOptional('notes','Observaciones','text',row.notes,'maxlength="300"');
+  }
+  const canDelete=!['collection','commissions','closing'].includes(kind);
+  const paidCommission=(isCollection||isPayment)&&ledger.commissions.find(c=>c.sale===row.sale&&c.paid);
+  return `<section class="panel report-card" aria-labelledby="cut-edit-title"><div class="panel-head">
+    <h2 id="cut-edit-title">Editar ${isClosing?'arqueo':esc(cutEditFolio(row)+' · '+cutEditName(row))}</h2>
+    <button type="button" class="button secondary" data-cut-cancel>Cancelar</button></div>
+    ${paidCommission?'<p class="muted">Este folio tiene comisión pagada. Devuélvela a pendiente antes de cambiar los importes.</p>':''}
+    <form id="cut-editor-form"><div class="form-grid">${fields}</div>
+    ${isCollection?'<div id="cut-edit-preview" aria-live="polite"></div>':''}
+    <label>Motivo de la corrección<textarea name="reason" required maxlength="300" rows="2" placeholder="¿Por qué se modifica este registro?"></textarea></label>
+    <p class="management-error" role="alert"></p><div class="dialog-actions">
+    ${canDelete?'<button type="submit" class="button secondary danger-button" value="delete" formnovalidate>Eliminar registro</button>':''}
+    <button type="submit" class="button primary" value="save">Guardar corrección</button></div></form></section>`;
+}
+function cutEditorView(){
+  if(!window.AmorRemote?.admin)return '';
+  const g=ledger.groups.find(g=>String(g.id)===cutEditGroup);
+  const close=g&&ledger.closings.find(c=>c.group===g.id);
+  const groups=ledger.groups.map(g=>[g.id,groupCaption(g)+' · '+advisorCaption(ledger.advisors.find(a=>a.id===g.advisor))]);
+  let html=`<section class="panel report-card"><form id="cut-editor-filter"><div class="form-grid">
+    ${adminSelect('group','Grupo / corte',[['','Selecciona un corte'],...groups],cutEditGroup)}
+    ${adminOptional('query','Buscar cliente o folio','search',cutEditQuery,'maxlength="200"')}
+    </div><div class="dialog-actions"><button type="submit" class="button secondary">Buscar</button>
+    <button type="button" class="button secondary" data-admin-refresh>Recargar</button></div></form></section>`;
+  if(!g)return html;
+  const report=close?.report||AmorWorkflow.summary(ledger,g.id);
+  html+=`<section class="panel report-card"><div class="panel-head"><h2>${esc(groupCaption(g))}</h2><strong>${g.open?'Abierto':'Cerrado · conserva su fecha de cierre'}</strong></div>
+    <dl class="calculation">${[['Cobros',report.cobros],['Comisiones pagadas',report.commissions],['Comisiones atrasadas',report.overdue],['Diferencias',report.differences],['Importe del corte',report.total]].map(([name,amount])=>`<div class="summary-total"><dt>${name}</dt><dd class="money">${mxn(amount)}</dd></div>`).join('')}</dl>
+    </section><div class="page-actions module-tabs" aria-label="Movimientos del corte">
+    ${Object.entries(cutEditTabs).map(([kind,label])=>`<button type="button" class="button ${kind===cutEditKind?'primary':'secondary'}" data-cut-edit-kind="${kind}" aria-pressed="${kind===cutEditKind}">${label}</button>`).join('')}</div>`;
+  if(cutEditKind==='closing'){
+    return html+(close?cutEditForm(cutEditRecord||close,'closing'):'<section class="panel report-card"><p class="empty">Aún no tiene arqueo. Cierra el corte normalmente desde Arqueo y cierres.</p></section>');
+  }
+  const rows=cutEditRows(cutEditKind,g.id,cutEditQuery);
+  if(cutEditRecord)html+=cutEditForm(cutEditRecord,cutEditKind);
+  const kind=cutEditKind;
+  return html+`<section class="panel"><div class="panel-head"><h2>${cutEditTabs[kind]}</h2><span>${rows.length} registros</span></div>
+    ${adminRowTable(['Folio','Cliente','Fecha','Concepto','Importe',kind==='collection'?'Saldo':'Estado','Acción'],rows.map(r=>`<tr>
+      <td>${esc(cutEditFolio(r))}</td><td>${esc(cutEditName(r))}</td><td>${esc(reportMoment(r.date))}</td>
+      <td>${esc(r.tipo||r.method||'—')}</td><td class="money">${mxn(cutEditAmount(r,kind))}</td>
+      <td>${kind==='collection'?mxn(r.saldo):['commissions','overdue'].includes(kind)?(r.paid?'<strong class="status paid">Pagada</strong>':'Pendiente'):r.correction?'Ajuste':'—'}</td>
+      <td><button type="button" class="table-action" data-cut-edit-record="${esc(r.id)}">Editar</button></td></tr>`),'Sin movimientos en este corte.')}</section>`;
+}
+function cutEditPreview(form){
+  if(cutEditKind!=='collection'||!cutEditRecord)return;
+  const el=form.querySelector('#cut-edit-preview');
+  const data=Object.fromEntries(new FormData(form));
+  for(const [name,visible] of Object.entries({aplicado:['Especial','Contado','Garantía','PXC','Bono'].includes(data.tipo),
+    pase:data.tipo==='Consigna/PXC',consigna:data.tipo==='Especial/Consigna',especial:data.tipo==='Especial/Consigna',
+    pago:AmorRules.conAbonos.includes(data.tipo),creditNoteFolio:data.tipo==='Consigna'})){
+    form.elements[name].closest('label').style.display=visible?'':'none';
+  }
+  try{
+    const r=AmorRules.validarRegistro({...data,monto:cutEditRecord.monto,correccion:true});
+    el.innerHTML=`<dl class="calculation">${[['Total a cobrar',r.totalAPagar],['Pago corregido',r.pagoCliente],['Saldo',r.saldo],['Comisión generada',r.comisionPromotora]].map(([label,value])=>`<div class="summary-total"><dt>${label}</dt><dd class="money">${mxn(value)}</dd></div>`).join('')}</dl>`;
+  }catch(e){el.textContent=e.message;}
+}
+document.addEventListener('click',event=>{
+  if(!window.AmorRemote?.admin)return;
+  const direct=event.target.closest('[data-admin-cut]');
+  if(direct){openCutEditor(direct.dataset.adminCut);return;}
+  if(page!=='usuarios'||adminTab!=='cutEditor')return;
+  const tab=event.target.closest('[data-cut-edit-kind]'),edit=event.target.closest('[data-cut-edit-record]');
+  if(tab){cutEditKind=tab.dataset.cutEditKind;cutEditRecord=null;cutEditQuery='';render();return;}
+  if(edit){
+    cutEditRecord=cutEditRows(cutEditKind,cutEditGroup).find(r=>String(r.id)===edit.dataset.cutEditRecord)||null;
+    if(cutEditKind==='payment'&&cutEditRecord)cutEditRecord={...cutEditRecord,version:ledger.operations.find(o=>o.sale===cutEditRecord.sale)?.revision};
+    render();const form=document.getElementById('cut-editor-form');if(form){cutEditPreview(form);form.scrollIntoView({block:'nearest'});}return;
+  }
+  if(event.target.closest('[data-cut-cancel]')){cutEditRecord=null;cutEditKind=cutEditKind==='closing'?'collection':cutEditKind;render();return;}
+  if(event.target.closest('[data-cut-add-expense]'))document.getElementById('cut-edit-expenses')?.insertAdjacentHTML('beforeend',cutEditExpenseRow());
+  event.target.closest('[data-cut-remove-expense]')?.closest('[data-cut-expense]')?.remove();
+});
+document.addEventListener('change',event=>{
+  if(!window.AmorRemote?.admin||adminTab!=='cutEditor'||page!=='usuarios')return;
+  if(event.target.form?.id==='cut-editor-filter'&&event.target.name==='group'){
+    cutEditGroup=event.target.value;cutEditQuery='';cutEditRecord=null;render();
+  }
+});
+document.addEventListener('input',event=>{
+  if(event.target.form?.id==='cut-editor-form'&&cutEditKind==='collection')cutEditPreview(event.target.form);
+});
+document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(!['cut-editor-filter','cut-editor-form'].includes(form.id))return;
+  event.preventDefault();
+  if(!window.AmorRemote?.admin)return;
+  const data=Object.fromEntries(new FormData(form));
+  if(form.id==='cut-editor-filter'){cutEditGroup=data.group;cutEditQuery=data.query.trim();cutEditRecord=null;render();return;}
+  const group=Number(cutEditGroup),kind=cutEditKind;
+  const row=cutEditRecord||(kind==='closing'?ledger.closings.find(c=>c.group===group):null);
+  const error=form.querySelector('.management-error'),submit=event.submitter||form.querySelector('button[value="save"]');
+  if(!row||submit.disabled)return;
+  const deleting=submit.value==='delete';
+  try{
+    if(!data.reason?.trim())throw new Error('Escribe el motivo de la corrección.');
+    if(!deleting&&!form.reportValidity())return;
+    if(deleting&&!confirm('¿Eliminar este registro y recalcular los importes? El historial de la corrección se conservará.'))return;
+    if(kind==='commissions'){
+      if(form.elements.paid.checked&&!data.paidAt)throw new Error('Captura la fecha de pago.');
+      if(!form.elements.paid.checked)data.paidAt='';
+      data.expectedPaid=row.paid;delete data.paid;
+    }
+    if(kind==='collection'){
+      const result=AmorRules.validarRegistro({...data,monto:row.monto,correccion:true});
+      if(result.tipo==='Consigna'&&result.saldo===0&&!data.creditNoteFolio.trim())throw new Error('Captura el folio de nota de crédito.');
+      data.version=row.revision;
+    }
+    if(kind==='payment')data.version=row.version;
+    if(kind==='closing'){
+      data.expectedCash=row.cash;data.expectedDeposit=row.deposit;data.expectedExpenses=row.totalGastos;
+      data.expenses=[...form.querySelectorAll('[data-cut-expense]')].map(r=>({concept:r.querySelector('[name="expenseConcept"]').value,monto:r.querySelector('[name="expenseAmount"]').value}));
+      delete data.expenseConcept;delete data.expenseAmount;
+    }
+    data.group=group;data.kind=kind;data.id=row.id;data.expectedAmount=cutEditAmount(row,kind);
+    if(deleting)data.confirmation='ELIMINAR';
+    submit.disabled=true;
+    await window.AmorRemote.command(deleting?'admin.cut.delete':'admin.cut.edit',data);
+    cutEditRecord=null;render();toast('Corrección guardada. Totales del corte actualizados.');
+  }catch(e){if(error.isConnected)error.textContent=e.message;else toast(e.message);}
+  finally{submit.disabled=false;}
 });
