@@ -71,7 +71,7 @@ begin
      or exists(select 1 from public.comisiones_pago c where c.id_cobranza=cobranza) then
      raise exception 'La corrección de abono no actualizó el saldo o comisión'; end if;
    perform public.sicar_ejecutar(gen_random_uuid(),'admin.cut.edit',jsonb_build_object('group',corte,'kind','closing','id',arqueo,
-     'expectedCash',540,'expectedDeposit',0,'expectedExpenses',0,'cash',300,'deposit',75,
+     'expectedCash',540,'expectedDeposit',0,'expectedExpenses',0,'cash',300,'deposit',75,'deposits',jsonb_build_array(jsonb_build_object('folio','DEP-75-'||sufijo,'monto',75)),
      'expenses',jsonb_build_array(jsonb_build_object('concept','Gasto de prueba','monto',25)),'reason','Corregir arqueo'));
    if not exists(select 1 from public.arqueos a where a.id=arqueo and a.importe_corte=400 and a.total_gastos=25 and a.diferencia=0)
      or not exists(select 1 from public.grupos g where g.id=corte and not g.abierto and g.cerrado_en=cierre) then

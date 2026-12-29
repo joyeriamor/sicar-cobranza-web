@@ -57,7 +57,7 @@
       overdue:rows.overdue.map(c => ({id:String(c.id),group:c.id_grupo,date:c.fecha,folio:c.folio,
         name:c.cliente_nombre,amount:c.monto,month:c.mes,paid:!!c.fecha_pago,paidAt:c.fecha_pago,linkedCommission:c.id_comision_pago})),
       closings:rows.closings.map(a => ({id:String(a.id),group:a.id_grupo,date:a.fecha,report:a.resumen,
-        cash:a.efectivo,deposit:a.deposito,totalGastos:a.total_gastos,totalEntregado:a.total_entregado,
+        cash:a.efectivo,deposit:a.deposito,deposits:a.depositos??null,totalGastos:a.total_gastos,totalEntregado:a.total_entregado,
         esperado:a.importe_corte-a.total_gastos,difference:a.diferencia,expenses:expensesByClose.get(a.id)||[]})),
       audit:rows.audit.map(a => ({id:a.id,date:a.fecha,group:a.id_grupo,actor:a.id_usuario,action:a.accion,
         before:a.antes,after:a.despues})),
@@ -273,6 +273,16 @@
     return data;
   }
 
-  window.AmorRemote = {activate,leave,refresh,command,users,advisorCommission,auditPage,
+  async function verifyDeposits(group,folios){
+    if(!client)throw new Error('Inicia sesión para verificar los folios.');
+    const ticket=generation,advisor=workAdvisorId;
+    const {data,error}=await client.rpc('sicar_consultar_depositos',{corte:Number(group),folios});
+    if(ticket!==generation||advisor!==workAdvisorId)throw new Error('El contexto de trabajo cambió.');
+    if(error)throw new Error(userMessage(error.message,'No se pudieron verificar los folios de depósito. Intenta de nuevo.'));
+    if(!Array.isArray(data))throw new Error('No se recibió la verificación de los depósitos.');
+    return data;
+  }
+
+  window.AmorRemote = {activate,leave,refresh,command,users,advisorCommission,auditPage,verifyDeposits,
     get live(){return client !== null;},get admin(){return role === 'admin';}};
 })();

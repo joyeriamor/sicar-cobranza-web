@@ -104,13 +104,23 @@ function buildCutExport(group){
   cutLine('difference',{D:difference==null?'DIFERENCIA':difference>0?'DIFERENCIA FALTANTE':difference<0?'DIFERENCIA SOBRANTE':'SIN DIFERENCIA',
    I:difference,K:'EFECTIVO ENTREGADO',M:close?.cash})
  );
+ // El total permanece en el cuadre; las referencias se imprimen debajo,
+ // en dos columnas visibles, conservando los folios como texto.
+ if(close){
+  const deposits=close.deposits??(Number(close.deposit)>0?[{folio:'SIN FOLIO (ANTERIOR)',monto:close.deposit}]:[]);
+  if(deposits.length){
+   rows.push(cutLine('deposit-heading',{K:'FOLIO DEPÓSITO',M:'MONTO'}),
+    ...deposits.map(d=>cutLine('deposit',{K:String(d.folio),M:Number(d.monto)})),
+    cutLine('deposit-total',{K:'TOTAL DEPÓSITOS',M:close.deposit}));
+  }
+ }
  return rows;
 }
 
 function cutCellStyle(row,key){
  const mode=row.kind;
- const bordered=['heading','detail'].includes(mode)&&key!=='S'||['receipt','difference'].includes(mode)&&['D','I'].includes(key);
- const bold=['heading','title','section','commission'].includes(mode)||mode==='detail'&&['A','N','O'].includes(key);
+ const bordered=['deposit-heading','deposit','deposit-total'].includes(mode)&&['K','M'].includes(key)||['heading','detail'].includes(mode)&&key!=='S'||['receipt','difference'].includes(mode)&&['D','I'].includes(key);
+ const bold=['heading','title','section','commission','deposit-heading','deposit-total'].includes(mode)||mode==='detail'&&['A','N','O'].includes(key);
  const fill=mode==='detail'&&key==='O'?'cyan':mode==='commission'&&key==='Q'||mode==='difference'&&key==='I'?'red':
   mode==='aux'&&key==='I'&&typeof row.values.I==='number'?'cyan':'';
  const value=row.values[key];
@@ -118,7 +128,7 @@ function cutCellStyle(row,key){
  const align=mode==='heading'&&key!=='D'||['B','C'].includes(key)&&mode==='detail'?'center':currency?'right':'left';
  return {bordered,bold,fill,currency,align};
 }
-const mergesCutCashLabel=row=>row.kind==='difference';
+const mergesCutCashLabel=row=>row.kind==='difference'||row.kind.startsWith('deposit');
 
 async function cutExcel(rows){
  const ExcelJS=await AmorImport.loadExcel();
@@ -204,7 +214,7 @@ async function cutPdf(rows){
  }
  for(const [i,row] of rows.entries()){
   const following=rows[i+1]?.kind;
-  const needed=rowHeight*(row.kind==='section'&&following?2:row.kind==='receipt'&&following==='receipt'?3:1);
+  const needed=rowHeight*(['section','deposit-heading'].includes(row.kind)&&following?2:row.kind==='receipt'&&following==='receipt'?3:1);
   if(y+needed>height-marginY){
    doc.addPage();y=marginY;
    draw(rows[5]);draw(rows[6]);

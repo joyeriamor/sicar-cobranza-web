@@ -15,6 +15,27 @@
  }
  const signedCents=n=>n<0?-R.centavos(-n):R.centavos(n);
  const sum=(list,fn)=>list.reduce((s,x)=>s+signedCents(fn(x)||0),0)/100;
+ function normalizeDepositFolio(value){
+  const folio=String(value??'').trim().toUpperCase();
+  if(!folio||folio.length>80)throw new Error('Captura el folio de cada depósito (hasta 80 caracteres).');
+  return folio;
+ }
+ function normalizeDeposits(items){
+  if(!Array.isArray(items)||items.length>100)throw new Error('Captura hasta 100 depósitos por corte.');
+  const seen=new Set();
+  return items.map(d=>{
+   const folio=normalizeDepositFolio(d.folio);
+   if(seen.has(folio))throw new Error('El folio '+folio+' está repetido en este corte.');
+   seen.add(folio);
+   return {folio,monto:positive(d.monto)};
+  });
+ }
+ const totalDeposits=items=>sum(items,d=>d.monto);
+ function depositConflicts(state,group,folios){
+  const requested=new Set(folios.map(normalizeDepositFolio));
+  return state.closings.filter(c=>String(c.group)!==String(group)).flatMap(c=>(c.deposits||[])
+   .filter(d=>requested.has(d.folio)).map(d=>({folio:d.folio,group:c.group,name:state.groups.find(g=>g.id===c.group)?.name||'Grupo',date:c.date})));
+ }
  function openGroup(s,id){const g=s.groups.find(g=>g.id===Number(id));if(!g)throw new Error('Selecciona un grupo existente.');if(!g.open)throw new Error('El corte está cerrado; no admite modificaciones.');return g;}
  function summary(state,group){
   const s=normalize(state),ops=s.operations.filter(o=>o.group===group),pays=s.payments.filter(p=>p.group===group);
@@ -116,15 +137,20 @@
    case 'group.close':{
     const g=openGroup(s,data.group),report=summary(s,g.id);
     const gastos=(data.expenses||[]).map(e=>({concept:required(e.concept,'Concepto de gasto'),monto:positive(e.monto)}));
-    const efectivo=money(data.cash),deposito=money(data.deposit),totalGastos=sum(gastos,g=>g.monto);
+    const deposits=normalizeDeposits(data.deposits??[]);
+    if(data.deposits===undefined&&money(data.deposit)>0)throw new Error('Registra cada depósito con su folio.');
+    const matches=depositConflicts(s,g.id,deposits.map(d=>d.folio));
+    if(matches.some(c=>!(data.depositConflicts||[]).some(a=>a.folio===c.folio&&String(a.group)===String(c.group))))
+     throw new Error('Verifica los folios de depósito ya registrados en otros cortes.');
+    const efectivo=money(data.cash),deposito=totalDeposits(deposits),totalGastos=sum(gastos,g=>g.monto);
     const esperado=(Math.round(report.total*100)-R.centavos(totalGastos))/100,totalEntregado=(R.centavos(efectivo)+R.centavos(deposito))/100;
-    s.closings.push({...record,report,expenses:gastos,cash:efectivo,deposit:deposito,totalGastos,esperado,totalEntregado,difference:Math.round((esperado-totalEntregado)*100)/100});
+    s.closings.push({...record,report,expenses:gastos,cash:efectivo,deposit:deposito,deposits,totalGastos,esperado,totalEntregado,difference:Math.round((esperado-totalEntregado)*100)/100});
     g.open=false;g.closedAt=date;break;
    }
    default:throw new Error('Operación desconocida.');
   }
   s.commands.push(id);s.audit.push({id,date,action:type,group:record.group||null});return s;
  }
- const api={normalize,openGroup,summary,apply,importFolio};
+ const api={normalize,openGroup,summary,apply,importFolio,normalizeDepositFolio,normalizeDeposits,totalDeposits,depositConflicts};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AmorWorkflow=api;
 })(globalThis);

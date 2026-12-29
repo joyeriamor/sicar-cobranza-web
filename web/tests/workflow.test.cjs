@@ -748,3 +748,17 @@ test('El editor de corte reúne movimientos por ID exacto y no abre acceso a ope
  assert.equal(a.run('cutEditorView()'),'');
  assert.doesNotMatch(a.run('cutView()'),/data-admin-cut=/);
 });
+
+test('Arqueo muestra detalle de depósitos y exporta folio textual con monto en ambas salidas',()=>{
+ const a=start();
+ a.run(`page='arqueos';cutGroup=1;render();`);
+ assert.match(a.node('main').innerHTML,/Agregar depósito/);
+ assert.match(a.run('cutDepositRow({folio:"005678",monto:123.45})'),/name="depositFolio"[^>]*value="005678"/);
+ a.run(`commitCommand('group.close',{group:1,cash:10,deposits:[{folio:'005678',monto:123.45},{folio:'ABC',monto:50}]});render();`);
+ const html=a.node('main').innerHTML;
+ assert.match(html,/Detalle de depósitos[\s\S]*005678[\s\S]*123\.45/);
+ assert.equal(a.run('ledger.closings[0].deposit'),173.45);
+ assert.equal(a.run("buildCutExport(ledger.groups[0]).find(r=>r.kind==='deposit').values.K"),'005678');
+ assert.equal(a.run("buildCutExport(ledger.groups[0]).find(r=>r.kind==='deposit').values.M"),123.45);
+ assert.match(a.run("cutDepositTable({deposit:90,deposits:null})"),/Sin folio/);
+});

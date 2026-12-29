@@ -122,7 +122,7 @@ begin
   exception when unique_violation then null; end;
 
   perform public.sicar_ejecutar(gen_random_uuid(),'enrollment.create',jsonb_build_object('group',grupo,'name','Cliente de prueba','amount',100));
-  perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',grupo,'cash',900,'deposit',110,
+  perform public.sicar_ejecutar(gen_random_uuid(),'group.close',jsonb_build_object('group',grupo,'cash',900,'deposit',110,'deposits',jsonb_build_array(jsonb_build_object('folio','DEP-110-PRUEBA','monto',110)),
     'expenses',jsonb_build_array(jsonb_build_object('concept','Prueba','monto',20))));
   estado := public.sicar_estado();
   if (estado->'closings'->0->>'importe_corte')::numeric<>1030 or (estado->'closings'->0->>'diferencia')::numeric<>0 then

@@ -225,6 +225,115 @@ function pickCutGroup(id){
  if(cutAdvisorFilter&&cutAdvisorFilter!==String(group.advisor))cutAdvisorFilter=String(group.advisor);
  return group;
 }
+// Un folio es una referencia textual (no un número): conserva ceros iniciales.
+function cutDepositRow(deposit={}){
+ return `<div class="deposit-row" data-deposit-row>
+  <label>Folio<input name="depositFolio" type="text" required maxlength="80" value="${esc(deposit.folio??'')}" autocomplete="off" placeholder="Ej. 5678"></label>
+  <label>Monto<input name="depositAmount" type="number" required min="0.01" step="0.01" value="${esc(deposit.monto??'')}" placeholder="0.00"></label>
+  <button type="button" class="button secondary" data-remove-deposit>Quitar</button></div>`;
+}
+function cutDepositEditor(group,close=null){
+ const legacy=close&&close.deposits==null&&Number(close.deposit)>0;
+ const items=close?.deposits||[];
+ return `<div class="deposit-editor" data-deposit-editor data-deposit-group="${esc(group)}">
+  <h3>Depósitos</h3>
+  ${legacy?`<div data-legacy-deposit data-legacy-amount="${esc(close.deposit)}"><p class="muted">Depósito anterior sin folio: <strong>${mxn(close.deposit)}</strong>. Se conservará si solo corriges el efectivo o los gastos.</p>
+    <button type="button" class="button secondary" data-replace-legacy-deposit>Desglosar con folios</button></div>`:''}
+  <div data-deposit-rows>${items.map(cutDepositRow).join('')}</div>
+  <button type="button" class="button secondary" data-add-deposit ${legacy?'disabled':''}>＋ Agregar depósito</button>
+  <div class="summary-total deposit-total"><strong>Total depósitos</strong><strong class="money" data-deposit-total>${mxn(close?.deposit||0)}</strong></div>
+  <p class="deposit-warning" data-deposit-warning role="status" aria-live="polite"></p></div>`;
+}
+function cutDepositTable(close){
+ const items=close.deposits??(Number(close.deposit)>0?[{folio:'Sin folio (registro anterior)',monto:close.deposit}]:[]);
+ if(!items.length)return '';
+ return `<div class="deposit-detail"><h3>Detalle de depósitos</h3><div class="table-scroll"><table><thead><tr><th>Folio</th><th>Monto</th></tr></thead>
+  <tbody>${items.map(d=>`<tr><td>${esc(d.folio)}</td><td class="money">${mxn(d.monto)}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><th>Total depósitos</th><th class="money">${mxn(close.deposit)}</th></tr></tfoot></table></div></div>`;
+}
+function depositRows(editor){
+ return [...editor.querySelectorAll('[data-deposit-row]')].map(r=>({folio:r.querySelector('[name="depositFolio"]').value,
+  monto:r.querySelector('[name="depositAmount"]').value}));
+}
+function depositWarningText(matches){
+ return matches.map(m=>`Folio ${m.folio}: ya registrado en ${m.name} · corte #${m.group}${m.date?' · '+groupDate(m.date):''}.`).join('\n');
+}
+async function lookupDepositConflicts(group,folios){
+ if(!folios.length)return [];
+ return window.AmorRemote?.live?window.AmorRemote.verifyDeposits(group,folios):AmorWorkflow.depositConflicts(ledger,group,folios);
+}
+function refreshDepositTotal(editor){
+ const total=editor.querySelector('[data-deposit-total]');
+ try{
+  const legacy=editor.querySelector('[data-legacy-deposit]');
+  total.textContent=mxn(legacy?Number(legacy.dataset.legacyAmount):depositRows(editor).reduce((s,d)=>s+AmorRules.centavos(d.monto||0),0)/100);
+ }catch{total.textContent='—';}
+}
+const depositLookupTickets=new WeakMap();
+async function previewDepositFolios(editor){
+ const warning=editor.querySelector('[data-deposit-warning]');
+ const ticket=(depositLookupTickets.get(editor)||0)+1;
+ depositLookupTickets.set(editor,ticket);
+ try{
+  const values=depositRows(editor).filter(d=>d.folio.trim()).map(d=>AmorWorkflow.normalizeDepositFolio(d.folio));
+  if(new Set(values).size!==values.length){warning.textContent='Un folio se repite en este corte. Corrige los registros.';return;}
+  warning.textContent=values.length?'Verificando folios…':'';
+  const matches=await lookupDepositConflicts(Number(editor.dataset.depositGroup),values);
+  if(depositLookupTickets.get(editor)===ticket&&editor.isConnected)warning.textContent=matches.length?'Verifica estos depósitos:\n'+depositWarningText(matches):'';
+ }catch(e){if(depositLookupTickets.get(editor)===ticket&&editor.isConnected)warning.textContent=e.message;}
+}
+async function prepareCutDeposits(form,data){
+ const editor=form.querySelector('[data-deposit-editor]');
+ if(!editor)throw new Error('Actualiza la página para registrar los folios de depósito.');
+ delete data.depositFolio;delete data.depositAmount;
+ const legacy=editor.querySelector('[data-legacy-deposit]');
+ if(legacy){data.deposit=Number(legacy.dataset.legacyAmount);return true;}
+ const items=AmorWorkflow.normalizeDeposits(depositRows(editor));
+ const signature=JSON.stringify(items);
+ const matches=await lookupDepositConflicts(Number(editor.dataset.depositGroup),items.map(d=>d.folio));
+ if(!form.isConnected||signature!==JSON.stringify(AmorWorkflow.normalizeDeposits(depositRows(editor))))
+  throw new Error('Los depósitos cambiaron. Revisa y vuelve a guardar.');
+ const warning=editor.querySelector('[data-deposit-warning]');
+ warning.textContent=matches.length?'Verifica estos depósitos:\n'+depositWarningText(matches):'';
+ if(matches.length&&!confirm('Verifica los folios de depósito antes de continuar:\n\n'+depositWarningText(matches)+'\n\n¿Confirmas que son depósitos válidos para este corte?'))return false;
+ data.deposits=items;
+ data.deposit=AmorWorkflow.totalDeposits(items);
+ data.depositConflicts=matches.map(m=>({folio:m.folio,group:m.group}));
+ return true;
+}
+document.addEventListener('click',event=>{
+ const target=event.target.closest('[data-add-deposit],[data-remove-deposit],[data-replace-legacy-deposit]');
+ if(!target)return;
+ const editor=target.closest('[data-deposit-editor]');if(!editor)return;
+ const rows=editor.querySelector('[data-deposit-rows]');
+ if(target.hasAttribute('data-add-deposit')){
+  if(depositRows(editor).length>=100){toast('Captura hasta 100 depósitos por corte.');return;}
+  rows.insertAdjacentHTML('beforeend',cutDepositRow());
+  rows.lastElementChild?.querySelector('input')?.focus();
+ }else if(target.hasAttribute('data-remove-deposit')){
+  target.closest('[data-deposit-row]').remove();void previewDepositFolios(editor);
+ }else{
+  const legacy=editor.querySelector('[data-legacy-deposit]'),amount=Number(legacy.dataset.legacyAmount);
+  legacy.remove();editor.querySelector('[data-add-deposit]').disabled=false;
+  rows.insertAdjacentHTML('beforeend',cutDepositRow({monto:amount}));
+  rows.lastElementChild?.querySelector('input')?.focus();
+ }
+ refreshDepositTotal(editor);
+});
+document.addEventListener('input',event=>{
+ const editor=event.target.closest?.('[data-deposit-editor]');
+ if(!editor)return;
+ if(event.target.name==='depositAmount')refreshDepositTotal(editor);
+ if(event.target.name==='depositFolio'){
+  depositLookupTickets.set(editor,(depositLookupTickets.get(editor)||0)+1);
+  editor.querySelector('[data-deposit-warning]').textContent='';
+ }
+});
+document.addEventListener('change',event=>{
+ const editor=event.target.closest?.('[data-deposit-editor]');
+ if(editor&&event.target.name==='depositFolio')void previewDepositFolios(editor);
+});
+
 function cutView(){
  const limited=operatorWorkspace();
  const advisors=ledger.advisors.filter(a=>!limited||a.id===workAdvisorId);
@@ -251,9 +360,9 @@ function cutView(){
     <button class="button secondary" data-export-cut="${g.id}" data-cut-format="pdf">↓ Exportar corte a PDF</button>
    </div>
    <dl class="calculation">${[['Efectivo',close.cash],['Depósitos',close.deposit],['Gastos',close.totalGastos],['Por entregar',close.esperado,true],['Total entregado',close.totalEntregado,true],['Diferencia',close.difference,true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${mxn(v)}</dd></div>`).join('')}</dl>
-   <ul>${close.expenses.map(e=>`<li>${esc(e.concept)}: ${mxn(e.monto)}</li>`).join('')}</ul></section>`;
+   ${cutDepositTable(close)}<ul>${close.expenses.map(e=>`<li>${esc(e.concept)}: ${mxn(e.monto)}</li>`).join('')}</ul></section>`;
  }
- else if(canWriteInGroup(g.id))html+=formBox('group.close','Cerrar corte',`<input type="hidden" name="group" value="${g.id}">`+field('cash','Efectivo entregado','number',0,'min="0" step="0.01"')+field('deposit','Depósitos entregados','number',0,'min="0" step="0.01"')+'<div class="expense-list"><h3>Gastos</h3><div id="expense-rows"></div><button type="button" class="button secondary" data-add-expense>＋ Agregar gasto</button></div>','Guardar arqueo y cerrar corte');
+ else if(canWriteInGroup(g.id))html+=formBox('group.close','Cerrar corte',`<input type="hidden" name="group" value="${g.id}">`+field('cash','Efectivo entregado','number',0,'min="0" step="0.01"')+cutDepositEditor(g.id)+'<div class="expense-list"><h3>Gastos</h3><div id="expense-rows"></div><button type="button" class="button secondary" data-add-expense>＋ Agregar gasto</button></div>','Guardar arqueo y cerrar corte');
  return html;
 }
 document.addEventListener('submit',async event=>{
@@ -317,6 +426,8 @@ document.addEventListener('submit',async event=>{
   if(action==='bonus.register'&&!confirm('¿Registrar el bono completo para este grupo?'))return;
   if(action==='group.close'){
    data.expenses=[...form.querySelectorAll('[data-expense-row]')].map(row=>({concept:row.querySelector('[name="expenseConcept"]').value,monto:row.querySelector('[name="expenseAmount"]').value}));
+   if(save)save.disabled=true;
+   if(!await prepareCutDeposits(form,data))return;
    if(!confirm('¿Guardar el arqueo y cerrar este corte? Los movimientos del grupo quedarán bloqueados.'))return;
   }
   const remote=window.AmorRemote?.live;
@@ -433,7 +544,7 @@ const auditLabels=Object.freeze({
  observaciones:'Observaciones',pagada:'Pagada',preseleccionada:'Marcada para pago',pago_promotora:'Comisión pagada',
  porcentaje:'Porcentaje',fecha_pago:'Fecha de pago',fecha_generacion:'Fecha de generación',fecha:'Fecha',
  fecha_cancelacion:'Fecha de cancelación',cancelada_el:'Fecha de cancelación',forma_pago:'Forma de pago',
- abierto:'Corte abierto',cerrado_en:'Fecha de cierre',efectivo:'Efectivo',deposito:'Depósito',importe_corte:'Importe del corte',
+ abierto:'Corte abierto',cerrado_en:'Fecha de cierre',efectivo:'Efectivo',deposito:'Depósito',depositos:'Depósitos con folio',importe_corte:'Importe del corte',
  total_entregado:'Total entregado',total_gastos:'Total de gastos',diferencia:'Diferencia',resumen:'Resumen del corte',
  cantidad:'Cantidad de registros',total:'Total',insertadas:'Folios nuevos',duplicadas:'Folios repetidos',
  canceladas:'Folios cancelados',numero_ruta:'Número de ruta',no_llego:'No llegó',venta:'Folio',

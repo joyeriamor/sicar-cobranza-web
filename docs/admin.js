@@ -540,7 +540,7 @@ function cutEditForm(row,kind){
       +adminOptional('creditNoteFolio','Folio de nota de crédito (si liquida Consigna)','text',op.creditNoteFolio,'maxlength="80"')
       +adminOptional('notes','Observaciones','text',row.notes,'maxlength="300"');
   }else if(isClosing){
-    fields=adminMoneyField('cash','Efectivo',row.cash)+adminMoneyField('deposit','Depósitos',row.deposit)
+    fields=adminMoneyField('cash','Efectivo',row.cash)+cutDepositEditor(row.group,row)
       +`<div class="expense-list"><h3>Gastos</h3><div id="cut-edit-expenses">${row.expenses.map(cutEditExpenseRow).join('')}</div>
         <button type="button" class="button secondary" data-cut-add-expense>＋ Agregar gasto</button></div>`;
   }else{
@@ -658,7 +658,9 @@ document.addEventListener('submit',async event=>{
     }
     if(kind==='payment')data.version=row.version;
     if(kind==='closing'){
-      data.expectedCash=row.cash;data.expectedDeposit=row.deposit;data.expectedExpenses=row.totalGastos;
+      data.expectedCash=row.cash;data.expectedDeposit=row.deposit;data.expectedDeposits=row.deposits??null;data.expectedExpenses=row.totalGastos;
+      submit.disabled=true;
+      if(!await prepareCutDeposits(form,data))return;
       data.expenses=[...form.querySelectorAll('[data-cut-expense]')].map(r=>({concept:r.querySelector('[name="expenseConcept"]').value,monto:r.querySelector('[name="expenseAmount"]').value}));
       delete data.expenseConcept;delete data.expenseAmount;
     }
