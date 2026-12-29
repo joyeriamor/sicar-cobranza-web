@@ -225,7 +225,7 @@ test('Una cancelación conserva la venta existente, deja saldo cero y bloquea el
  assert.equal(a.run('ledger.payments.length'),0);
 });
 test('Application renders all sections without runtime errors',()=>{
- const a=start();for(const section of ['resumen','rutas','grupos','importar','movimientos','cobranza','abonos','comisiones','bonos','arqueos','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
+ const a=start();for(const section of ['resumen','rutas','grupos','importar','movimientos','cobranza','abonos','comisiones','bonos','arqueos','cortes','reportes','auditoria','configuracion']){a.run(`page='${section}';render()`);assert.ok(a.node('main').innerHTML.length>100,section);}
 });
 test('La vista previa forma el folio con el asesor y conserva los ceros del ticket',()=>{
  const a=start();
@@ -761,4 +761,30 @@ test('Arqueo muestra detalle de depósitos y exporta folio textual con monto en 
  assert.equal(a.run("buildCutExport(ledger.groups[0]).find(r=>r.kind==='deposit').values.K"),'005678');
  assert.equal(a.run("buildCutExport(ledger.groups[0]).find(r=>r.kind==='deposit').values.M"),123.45);
  assert.match(a.run("cutDepositTable({deposit:90,deposits:null})"),/Sin folio/);
+});
+
+test('Menú Cortes consulta cierres históricos, filtra por asesor, fecha o folio y respeta el acceso',()=>{
+ const a=start();
+ a.run(`window.AmorRemote={live:true,admin:true};ledger.advisors=[{id:'a',name:'Asesora A'},{id:'b',name:'Asesor B'}];
+ ledger.groups=[{id:51,name:'HISTORIAL A',advisor:'a',open:false},{id:52,name:'HISTORIAL B',advisor:'b',open:false},{id:53,name:'GRUPO ABIERTO',advisor:'a',open:true}];
+ ledger.closings=[
+ {group:51,date:'2026-12-05T18:00:00Z',cash:100,deposit:234,totalGastos:0,esperado:334,totalEntregado:334,difference:0,expenses:[],deposits:[{folio:'005678',monto:234}]},
+ {group:52,date:'2026-12-09T18:00:00Z',cash:500,deposit:0,totalGastos:0,esperado:500,totalEntregado:500,difference:0,expenses:[],deposits:[]}];
+ page='cortes';render();`);
+ let html=a.node('main').innerHTML;
+ assert.match(a.node('nav').innerHTML,/href="#cortes"[^>]*>[\s\S]*Cortes/);
+ assert.match(html,/HISTORIAL A/);assert.match(html,/HISTORIAL B/);assert.doesNotMatch(html,/GRUPO ABIERTO/);
+ assert.match(html,/data-export-cut="51" data-cut-format="xlsx"/);assert.match(html,/data-admin-cut="51"/);
+ assert.equal(a.run("cutHistoryRows({advisor:'',query:'005678',from:'',to:''})[0].group.id"),51);
+ assert.equal(a.run("cutHistoryRows({advisor:'b',query:'',from:'',to:''})[0].group.id"),52);
+ assert.equal(a.run("cutHistoryRows({advisor:'',query:'',from:'2026-12-06',to:'2026-12-10'})[0].group.id"),52);
+ a.run('cutHistorySelected=51;render()');
+ assert.match(a.node('main').innerHTML,/Detalle de depósitos[\s\S]*005678/);
+ a.run("window.AmorRemote.admin=false;workAdvisorId='a';resetCutHistory();render()");
+ html=a.node('main').innerHTML;
+ assert.match(html,/HISTORIAL A/);assert.doesNotMatch(html,/HISTORIAL B|data-admin-cut/);
+ assert.throws(()=>a.run('openCutHistory(52)'),/no está disponible/);
+ a.run("workAdvisorId='b';cutHistorySelected=51;render()");
+ assert.doesNotMatch(a.node('main').innerHTML,/HISTORIAL A|005678/);
+ assert.equal(a.run('cutHistorySelected'),null);
 });
