@@ -46,13 +46,13 @@
       payments:rows.payments.map(p => ({id:p.id,sale:p.id_venta,group:p.id_grupo,amount:p.monto,
         date:p.fecha,method:p.forma_pago,notes:p.observaciones,correction:p.es_correccion,tipo:p.tipo_cobro})),
       commissions:rows.commissions.map(c => ({id:String(c.id),group:c.id_grupo,sale:collectionById.get(c.id_cobranza)?.id_venta,
-        name:c.cliente_nombre,collection:c.id_cobranza,folio:differenceById.get(c.id_diferencia)?.folio,difference:c.id_diferencia,
+        name:c.cliente_nombre,collection:c.id_cobranza,folio:c.folio_pendiente||differenceById.get(c.id_diferencia)?.folio,difference:c.id_diferencia,pending:c.id_pendiente,
         amount:c.monto,tipo:c.concepto,percent:c.porcentaje,paidGroup:c.id_grupo_pago,
         paid:c.pagada,selected:c.preseleccionada,paidAt:c.fecha_pago,date:c.fecha_generacion})),
       differences:rows.differences.map(d => ({id:String(d.id),group:d.id_grupo,date:d.fecha,folio:d.folio,
         name:d.cliente_nombre,tipo:d.tipo,amount:d.monto_otorgado,paid:d.pago,difference:d.diferencia,notes:d.observaciones,bonus:d.clave_bono})),
       recoveries:rows.recoveries.map(r => ({id:String(r.id),group:r.id_grupo,date:r.fecha,folio:r.folio,debt:r.total_deuda,balance:r.saldo_restante,
-        name:r.cliente_nombre,tipo:r.tipo,amount:r.monto_abono,month:r.mes,originGroup:r.grupo_origen})),
+        name:r.cliente_nombre,tipo:r.tipo,amount:r.monto_abono,month:r.mes,originGroup:r.grupo_origen,pending:r.id_pendiente,method:r.forma_pago_pendiente,notes:r.observaciones_pendiente})),
       enrollments:rows.enrollments.map(i => ({id:String(i.id),group:i.id_grupo,date:i.fecha,name:i.cliente_nombre,amount:i.costo})),
       overdue:rows.overdue.map(c => ({id:String(c.id),group:c.id_grupo,date:c.fecha,folio:c.folio,
         name:c.cliente_nombre,amount:c.monto,month:c.mes,paid:!!c.fecha_pago,paidAt:c.fecha_pago,linkedCommission:c.id_comision_pago})),
@@ -207,7 +207,7 @@
     try {
       const request=action==='profile.set'
         ?connection.rpc('sicar_editar_perfil',{operacion:id,usuario_id:data.user,nombre:data.name,rol:data.role,activo:data.active==='true'})
-        :connection.rpc('sicar_ejecutar',{operacion:id,accion:action,datos:data});
+        :connection.rpc(action.startsWith('pending.')?'sicar_pendientes_operar':'sicar_ejecutar',{operacion:id,accion:action,datos:data});
       const {data:result,error}=await request;
       if (ticket !== generation) throw new Error('La sesión cambió.');
       if (error) {
@@ -223,6 +223,7 @@
           clearImportPreview();
           clearReportFilters();
           resetCommissionView();
+          resetPendingWorkspace();
         }
         show(next,action==='operation.reset');
       } catch {
@@ -273,6 +274,25 @@
     return data;
   }
 
+  async function pendingRead(rpc,args){
+    if(!client)throw new Error('Inicia sesión para consultar pendientes.');
+    const ticket=generation,advisor=workAdvisorId;
+    const {data,error}=await client.rpc(rpc,args);
+    if(ticket!==generation||advisor!==workAdvisorId)throw new Error('El contexto de trabajo cambió.');
+    if(error)throw new Error(userMessage(error.message,'No se pudieron consultar los pendientes. Intenta de nuevo.'));
+    if(data==null)throw new Error('No se recibió la información de pendientes.');
+    return data;
+  }
+  function pendingList({advisor,query,status,group,page}){
+    return pendingRead('sicar_pendientes_lista',{asesor:advisor?Number(advisor):null,busqueda:query,estado:status,grupo:group,pagina:page});
+  }
+  function pendingPreview(advisor,rows){
+    return pendingRead('sicar_pendientes_previsualizar',{asesor:Number(advisor),filas:rows});
+  }
+  function pendingHistory(id){
+    return pendingRead('sicar_pendiente_historial',{cuenta:Number(id)});
+  }
+
   async function cutAdvisorCommission(group) {
     if(!client)throw new Error('Inicia sesión para descargar el corte.');
     const ticket=generation,advisor=workAdvisorId;
@@ -293,6 +313,6 @@
     return data;
   }
 
-  window.AmorRemote = {activate,leave,refresh,command,users,advisorCommission,cutAdvisorCommission,auditPage,verifyDeposits,
+  window.AmorRemote = {activate,leave,refresh,command,users,pendingList,pendingPreview,pendingHistory,advisorCommission,cutAdvisorCommission,auditPage,verifyDeposits,
     get live(){return client !== null;},get admin(){return role === 'admin';}};
 })();

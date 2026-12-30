@@ -27,6 +27,7 @@ const workPrompt='<p class="empty">Selecciona un grupo de trabajo para registrar
 const workSales=()=>operatorWorkspace()?sales.filter(s=>workAdvisorId&&s.advisor===workAdvisorId):sales;
 
 function resetWorkspace(){
+ if(typeof resetPendingWorkspace==='function')resetPendingWorkspace();
  cutAdvisorFilter='';
  resetCutHistory();
  workAdvisorId=null;
@@ -88,6 +89,7 @@ function renderWorkspaceStep(form,step,advisorId){
 }
 
 function setWorkspace(advisorId,groupId=null){
+ if(typeof resetPendingWorkspace==='function')resetPendingWorkspace();
  const group=ledger.groups.find(g=>g.id===Number(groupId)&&g.open);
  if(groupId&&!group)throw new Error('El grupo ya no está disponible. Vuelve a seleccionar un grupo abierto.');
  if(group&&group.advisor!==advisorId){
@@ -594,6 +596,7 @@ const auditActions=Object.freeze({
  'sale.attendance':'Registro de asistencia','cobro.guardar':'Registro de cobro','cobro.corregir':'Corrección de cobro',
  'commission.mark':'Marcación de comisión','commission.select':'Selección de comisión','commission.pay':'Pago de comisión',
  'commission.batch_select':'Selección de comisiones','commission.batch_pay':'Pago de comisiones',
+ 'pending.import':'Importación de pendientes','pending.pay':'Abono de pendiente',
  'difference.create':'Registro de diferencia','recovery.create':'Registro de recuperación','enrollment.create':'Registro de inscripción',
  'overdue.create':'Registro de comisión atrasada','overdue.pay':'Pago de comisión atrasada','bonus.register':'Registro de bono',
  'profile.bootstrap':'Activación del administrador','profile.create':'Alta de usuario','profile.set':'Cambio de permisos de usuario',

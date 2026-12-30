@@ -211,7 +211,7 @@
       return parsePdfLines(lines);
     } finally {await loading.destroy();}
   }
-  const api = {read,loadExcel,dateValue,parseExcelRows,parsePdfLines,linesFromPage};
+  const api = {read,loadExcel,dateValue,excelCellValue,parseExcelRows,parsePdfLines,linesFromPage};
   if (typeof module!=='undefined'&&module.exports) module.exports=api;
   else root.AmorImport=api;
 })(globalThis);

@@ -37,7 +37,7 @@ function commissionRows(){
  return ledger.commissions.map(c=>{
   const sale=salesById.get(c.sale),cobro=collections.get(c.sale);
   return {...c,groupName:commissionGroupName(c.group),name:c.name||sale?.name||'',folio:c.folio||sale?.folio||'',
-   origin:c.sale?'VENTA':c.difference?'DIF #'+c.difference:'MANUAL ANTIGUA',cobro};
+   origin:c.sale?'VENTA':c.pending?'PENDIENTE':c.difference?'DIF #'+c.difference:'MANUAL ANTIGUA',cobro};
  });
 }
 

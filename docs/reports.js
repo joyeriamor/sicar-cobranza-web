@@ -127,7 +127,7 @@ function reportRows(kind){
   }
   if(kind==='operaciones')return [
     ...ledger.differences.map(d=>({...row(d,[...reference(d),d.tipo,d.amount,d.paid,d.difference,d.notes]),concept:d.tipo,module:'Diferencias'})),
-    ...ledger.recoveries.map(r=>({...row(r,[...reference(r),'Recuperación',r.amount,'','',[r.tipo,r.month,r.originGroup].filter(Boolean).join(' · ')]),concept:'Recuperación',module:'Recuperaciones'})),
+    ...ledger.recoveries.map(r=>({...row(r,[...reference(r),r.pending?'Recuperación pendiente':'Recuperación',r.amount,'','',[r.tipo,r.month,r.originGroup,r.method,r.notes].filter(Boolean).join(' · ')]),concept:r.pending?'Recuperación pendiente':'Recuperación',module:'Recuperaciones'})),
     ...ledger.enrollments.map(i=>({...row(i,[...reference(i),'Inscripción',i.amount,'','','']),concept:'Inscripción',module:'Contratos'})),
     ...ledger.overdue.map(c=>({...row(c,[...reference(c),'Comisión atrasada',c.amount,'','',[c.month,c.paid?'Pagada':'Pendiente'].join(' · ')]),concept:'Comisión atrasada',module:'Comisiones atrasadas'}))
   ];

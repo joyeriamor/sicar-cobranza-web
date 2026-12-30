@@ -227,3 +227,22 @@ footer{align-items:center}
 .cut-history-panel{margin-top:16px}
 @media(max-width:1000px){.cut-history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.cut-history-filters{grid-template-columns:1fr}}
+
+/* Pendientes históricos: keep the existing theme, table and total styles. */
+.pending-controls{padding:1.15rem;margin-bottom:1rem}
+.pending-active{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin-bottom:1.15rem;padding-bottom:1rem;border-bottom:1px solid var(--line)}
+.pending-active select{max-width:420px}
+.pending-filter{display:grid;grid-template-columns:minmax(150px,1fr) minmax(220px,1.6fr) minmax(150px,1fr) minmax(125px,.75fr) auto;align-items:end;gap:.8rem}
+.pending-sub{display:block;color:var(--muted);font-size:.82em;margin-top:.3rem}
+.pending-row-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.pending-dialog{width:min(1020px,94vw);max-height:90vh;overflow:auto}
+.pending-dialog .summary-strip{display:flex;flex-wrap:wrap;gap:.75rem;margin:1rem 0}
+.pending-dialog .summary-strip .summary-total{flex:1;min-width:135px}
+.pending-dialog h3{margin:1.35rem 0 .7rem}
+.pending-dialog .form-grid{margin-top:.75rem}
+.pending-account-head{display:flex;flex-direction:column;gap:.35rem;margin:.75rem 0}
+.pending-preview-table{max-height:340px;overflow:auto}
+.pending-preview-totals{padding:.75rem 0}
+.pending-dialog details{margin:1rem 0}
+@media(max-width:900px){.pending-filter{grid-template-columns:repeat(2,minmax(0,1fr))}.pending-filter button{justify-self:start}}
+@media(max-width:540px){.pending-filter{grid-template-columns:1fr}.pending-dialog{width:96vw}.pending-active select{max-width:100%}}

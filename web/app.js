@@ -1,9 +1,10 @@
 'use strict';
 const icons={resumen:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',rutas:'<path d="M8 6h8M6 8v8m2 2h8m2-2V8"/><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',ventas:'<path d="M5 7h14l1 14H4L5 7Z"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/>',cobranza:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-5 5h2"/>',abonos:'<circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/>',comisiones:'<circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/><path d="m5 19 14-14"/>',arqueos:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2m4 0h2m-8 4h2m4 0h2"/>',reportes:'<path d="M5 21V3h10l4 4v14H5Z"/><path d="M14 3v5h5M8 17v-3m4 3v-5m4 5v-7"/>',configuracion:'<circle cx="12" cy="12" r="4"/><path d="m9 3 6 0 1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Z"/>'};
+icons.pendientes='<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/>';
 icons.cortes='<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18m-14 5h4m-4 3h7M8 5V3m8 2V3"/>';
 icons.garantias='<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/>';
 const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[k]||icons.resumen}</svg>`;
-const sections={resumen:'Resumen',rutas:'Rutas',grupos:'Grupos y asesores',importar:'Importar ventas',movimientos:'Operaciones',cobranza:'Cobranza',abonos:'Abonos',comisiones:'Comisiones',bonos:'Bonos',arqueos:'Arqueos',cortes:'Cortes',reportes:'Reportes',auditoria:'Bitácora',configuracion:'Configuración',usuarios:'Administración'};
+const sections={resumen:'Resumen',rutas:'Rutas',grupos:'Grupos y asesores',importar:'Importar ventas',movimientos:'Operaciones',cobranza:'Cobranza',pendientes:'Pendientes',abonos:'Abonos',comisiones:'Comisiones',bonos:'Bonos',arqueos:'Arqueos',cortes:'Cortes',reportes:'Reportes',auditoria:'Bitácora',configuracion:'Configuración',usuarios:'Administración'};
 const routeNames=['Minatitlán Centro','Coatzacoalcos','Cosoleacaque','Jáltipan','Acayucan','Nanchital','Agua Dulce','Las Choapas','Oteapan','Chinameca'];
 const names=['María López','Ana Martínez','Gabriela Torres','Lucía Hernández','Sofía Ramírez','Carmen Morales','Elena Cruz','Patricia Reyes','Daniela Méndez','Rosa Jiménez','Claudia Santos','Andrea Ruiz','Martha Castro','Laura Ortiz','Isabel Flores','Teresa Aguilar','Beatriz Díaz','Silvia Romero','Verónica Ramos','Adriana Vega'];
 let sales=names.map((name,i)=>({id:i+1,name,folio:`V-${String(1042+i).padStart(5,'0')}`,route:i%10,amount:Math.round((1800+i*183)/50)*50,basePaid:0}));
@@ -254,7 +255,7 @@ function settings(){
 function resetOperationForm(){
  return `<section class="panel report-card">
   <h2>Reiniciar datos de operación</h2>
-  <p>Elimina de forma permanente los asesores con sus números de ruta, además de los folios, grupos, cobros, abonos, comisiones, arqueos y demás movimientos. Se conservan las cuentas de usuario.</p>
+  <p>Elimina de forma permanente los asesores con sus números de ruta, además de los folios, grupos, cobros, abonos, pendientes, comisiones, arqueos y demás movimientos. Se conservan las cuentas de usuario.</p>
   <form id="reset-operation">${field('confirmation','Escribe BORRAR DATOS para confirmar','text','','autocomplete="off" maxlength="12" pattern="BORRAR DATOS"')}
    <p class="management-error" role="alert"></p><div class="dialog-actions"><button type="submit" class="button secondary danger-button">Borrar datos y asesores</button></div>
   </form></section>`;
@@ -280,9 +281,10 @@ function render(){
  renderWorkspace();
  document.getElementById('breadcrumb').textContent=sections[page];
  document.getElementById('nav').innerHTML=Object.entries(sections).filter(([key])=>availableSection(key)).map(([key,title])=>`<a href="#${key}" class="${page===key?'active':''}" ${page===key?'aria-current="page"':''}>${svg(key)}${title}${key==='rutas'?`<span class="nav-count">${workGroups().length}</span>`:''}</a>`).join('');
- const views={resumen:overview,rutas:routes,grupos:groupsView,movimientos:auxiliaryView,cobranza:collection,abonos,comisiones:fullCommissionsView,bonos:bonosView,arqueos:cutView,cortes:cutHistoryView,reportes:reports,auditoria:auditView,configuracion:settings};
+ const views={resumen:overview,rutas:routes,grupos:groupsView,movimientos:auxiliaryView,cobranza:collection,pendientes:pendingView,abonos,comisiones:fullCommissionsView,bonos:bonosView,arqueos:cutView,cortes:cutHistoryView,reportes:reports,auditoria:auditView,configuracion:settings};
  document.getElementById('main').innerHTML=page==='importar'?importView():page==='usuarios'?administrationView():views[page]();
  if(page==='auditoria')ensureAuditPage();
+ if(page==='pendientes')ensurePendingPage();
 }
 function refreshTable(){const list=filtered();document.getElementById('table-container').innerHTML=collectionPageView(list);document.getElementById('row-count').textContent=collectionCount(list.length);}
 document.addEventListener('click',event=>{
@@ -294,6 +296,7 @@ function navigate(){
  const next=({ventas:'cobranza',nuevaVenta:'cobranza','comisiones-pagadas':'reportes'})[hash]||hash;
  page=availableSection(next)?next:'resumen';
  if(page==='comisiones'&&previous!=='comisiones')resetCommissionView();
+ if(previous!==page&&(previous==='pendientes'||page==='pendientes'))invalidatePending();
  if(previous!==page&&(previous==='auditoria'||page==='auditoria'))resetAuditPage();
  if(hash==='comisiones-pagadas')clearReportFilters();
  document.body.classList.remove('menu-open');

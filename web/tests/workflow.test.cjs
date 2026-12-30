@@ -9,7 +9,7 @@ function start(storage=new Map()){
  const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},classList:{toggle(){},remove(){}},addEventListener(){},querySelector:s=>node(s==='form'?'work-form':s),reset(){},focus(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id)};
  const document={getElementById:node,addEventListener(type,fn){(handlers[type]??=[]).push(fn)},querySelector:node,querySelectorAll(){return []},body:{classList:{remove(){},toggle(){}},insertAdjacentHTML(){},append(){}}};
  const context=vm.createContext({document,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},location:{hash:''},window:{addEventListener(){},scrollTo(){}},setTimeout:fn=>{timers.push(fn);return timers.length},clearTimeout(){},console,Intl,Date,crypto:{randomUUID:()=>String(Math.random())},confirm:()=>true});
- for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','reports.js','cut-export.js','commissions.js','admin.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
+ for(const file of ['business-rules.js','workflow.js','management.js','operations.js','import.js','reports.js','cut-export.js','commissions.js','admin.js','pending.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context,{filename:file});
  return {run:s=>vm.runInContext(s,context),node,storage,handlers};
 }
 function capture(a,sale,type,payment,applied='1200',folio='NC-004'){

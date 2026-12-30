@@ -30,7 +30,8 @@ function buildCutExport(group,advisorCommission=null){
   .sort((a,b)=>String(a.date).localeCompare(String(b.date))||a.id-b.id);
  const commissionsBySale=new Map(ledger.commissions
   .filter(c=>c.paid&&(c.paidGroup??c.group)===group.id&&c.group===group.id&&c.sale).map(c=>[c.sale,c.amount]));
- const recoveries=ledger.recoveries.filter(r=>r.group===group.id);
+ const recoveries=ledger.recoveries.filter(r=>r.group===group.id&&!r.pending);
+ const pendingRecoveries=ledger.recoveries.filter(r=>r.group===group.id&&r.pending);
  const differences=ledger.differences.filter(d=>d.group===group.id);
  const enrollments=ledger.enrollments.filter(i=>i.group===group.id);
  const date=close?.date||group.date;
@@ -85,6 +86,9 @@ function buildCutExport(group,advisorCommission=null){
  const paid=reportRows('pagadas').filter(r=>r.group===group.id);
  rows.push(cutLine('plain'),cutLine('commission',{D:'COMISIONES PAGADAS',K:totals.J,P:totals.M,Q:totalPaidCommissions(paid)}),cutLine('plain'));
  const tableSection=(title,items)=>rows.push(cutLine('section',{D:title}),...items.map(item=>cutLine('aux',item)),cutLine('plain'));
+ if(pendingRecoveries.length)tableSection('PENDIENTES RECUPERADOS',pendingRecoveries.map(r=>({
+  C:r.folio,D:r.name,I:r.amount,K:r.originGroup,L:r.method,R:r.balance
+ })));
  if(recoveries.length>3)tableSection('RECUPERACION',recoveries.slice(3).map(r=>({C:r.folio,D:r.name,I:r.amount})));
  for(const [title,uses] of [
   ['GARANTIA',['Garantía']],['PXC',['PXC']],['BXINV',['Bono Invitada']],
