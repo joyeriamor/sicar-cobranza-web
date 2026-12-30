@@ -12,7 +12,7 @@ const cutColor={cyan:'00B0F0',red:'FF0000',grid:'000000'};
 const roundMoney=value=>Math.round(value*100)/100;
 const cutLine=(kind,values={},formulas={})=>({kind,values,formulas});
 
-function buildCutExport(group){
+function buildCutExport(group,advisorCommission=null){
  const close=ledger.closings.find(c=>c.group===group.id);
  const summary=close?.report||AmorWorkflow.summary(ledger,group.id);
  const advisor=ledger.advisors.find(a=>a.id===group.advisor);
@@ -74,6 +74,14 @@ function buildCutExport(group){
   if(detailEnd>=8)formulas[key]=`SUM(${key}8:${key}${detailEnd})`;
  }
  rows.push(cutLine('total',totals,formulas));
+ // These values come from the same authorized database calculation as
+ // Administración, including the .exe's rates, expenses and adjustments.
+ if(advisorCommission){
+  const n=rows.length+1;
+  rows.push(cutLine('advisor-commission',{
+   K:advisorCommission.consigna,P:advisorCommission.especial,Q:advisorCommission.total
+  },{Q:`K${n}+P${n}`}));
+ }
  const paid=reportRows('pagadas').filter(r=>r.group===group.id);
  rows.push(cutLine('plain'),cutLine('commission',{D:'COMISIONES PAGADAS',K:totals.J,P:totals.M,Q:totalPaidCommissions(paid)}),cutLine('plain'));
  const tableSection=(title,items)=>rows.push(cutLine('section',{D:title}),...items.map(item=>cutLine('aux',item)),cutLine('plain'));
@@ -120,8 +128,8 @@ function buildCutExport(group){
 function cutCellStyle(row,key){
  const mode=row.kind;
  const bordered=['deposit-heading','deposit','deposit-total'].includes(mode)&&['K','M'].includes(key)||['heading','detail'].includes(mode)&&key!=='S'||['receipt','difference'].includes(mode)&&['D','I'].includes(key);
- const bold=['heading','title','section','commission','deposit-heading','deposit-total'].includes(mode)||mode==='detail'&&['A','N','O'].includes(key);
- const fill=mode==='detail'&&key==='O'?'cyan':mode==='commission'&&key==='Q'||mode==='difference'&&key==='I'?'red':
+ const bold=['heading','title','section','commission','advisor-commission','deposit-heading','deposit-total'].includes(mode)||mode==='detail'&&['A','N','O'].includes(key);
+ const fill=mode==='detail'&&key==='O'?'cyan':mode==='advisor-commission'&&key==='Q'?'red':
   mode==='aux'&&key==='I'&&typeof row.values.I==='number'?'cyan':'';
  const value=row.values[key];
  const currency=typeof value==='number'&&key!=='A';
@@ -150,7 +158,7 @@ async function cutExcel(rows){
    cell.value=row.formulas[key]?{formula:row.formulas[key],result:value}:value??null;
    cell.font={name:'Calibri',size:14,bold:style.bold};
    cell.alignment={horizontal:style.align,vertical:'middle',shrinkToFit:true};
-   if(style.currency)cell.numFmt=cutMoney;
+   if(style.currency)cell.numFmt=style.fill==='red'?'#,##0.00;(#,##0.00);"-"':cutMoney;
    if(style.bordered)cell.border={top:edge,left:edge,right:edge,bottom:edge};
    if(style.fill)cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF'+cutColor[style.fill]}};
   }
@@ -201,7 +209,7 @@ async function cutPdf(rows){
    if(value!==undefined&&value!==null&&value!==''){
     const text=style.currency?value===0?'-':value<0?'('+format.format(-value)+')':format.format(value):String(value);
     doc.setFont('helvetica',style.bold?'bold':'normal');doc.setFontSize(font);
-    doc.setTextColor(style.currency&&value<0?'#9E1515':'#000000');
+    doc.setTextColor(style.currency&&value<0&&style.fill!=='red'?'#9E1515':'#000000');
     const padding=2.5,available=width-padding*2;
     const realWidth=doc.getTextWidth(text);
     if(realWidth>available)doc.setFontSize(font*available/realWidth);
@@ -235,7 +243,10 @@ function downloadSicarFile(blob,filename){
 async function exportCutFile(id,format){
  const group=ledger.groups.find(g=>g.id===id);
  if(!group||!canViewWorkGroup(id)||!ledger.closings.some(c=>c.group===id))throw new Error('El reporte estará disponible al cerrar el corte.');
- const rows=buildCutExport(group);
+ if(!window.AmorRemote?.live)throw new Error('Inicia sesión para descargar el corte.');
+ const commission=await window.AmorRemote.cutAdvisorCommission(group.id);
+ if(!canViewWorkGroup(id))throw new Error('El contexto de trabajo cambió.');
+ const rows=buildCutExport(group,commission);
  const blob=format==='pdf'?await cutPdf(rows):await cutExcel(rows);
  downloadSicarFile(blob,`Corte_${group.name.replace(/[^\p{L}\p{N} -]+/gu,'_').trim()}_${group.id}.${format}`);
  toast('Corte descargado.');

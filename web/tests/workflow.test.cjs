@@ -788,3 +788,30 @@ test('Menú Cortes consulta cierres históricos, filtra por asesor, fecha o foli
  assert.doesNotMatch(a.node('main').innerHTML,/HISTORIAL A|005678/);
  assert.equal(a.run('cutHistorySelected'),null);
 });
+
+test('ambas exportaciones muestran la comisión del asesor sin leyenda justo debajo de los subtotales',async()=>{
+ const a=start();
+ a.run(`commitCommand('group.close',{group:1,cash:0,deposit:0});
+  var exported=[];
+  window.AmorRemote={live:true,admin:false,cutAdvisorCommission:async()=>({consigna:597.15,especial:105.95,total:703.10})};
+  workAdvisorId='demo-advisor';
+  cutExcel=async rows=>{exported.push(rows);return {}};
+  cutPdf=async rows=>{exported.push(rows);return {}};
+  downloadSicarFile=()=>{};`);
+ await a.run("exportCutFile(1,'xlsx')");
+ await a.run("exportCutFile(1,'pdf')");
+ assert.equal(a.run('exported.length'),2);
+ for(let i=0;i<2;i++){
+  a.run(`var rows=exported[${i}],n=rows.findIndex(r=>r.kind==='advisor-commission'),line=rows[n];`);
+  assert.equal(a.run('rows[n-1].kind'),'total');
+  assert.equal(a.run('line.values.K'),597.15);
+  assert.equal(a.run('line.values.P'),105.95);
+  assert.equal(a.run('line.values.Q'),703.10);
+  assert.equal(a.run('line.values.D'),undefined);
+  assert.equal(a.run('line.values.R'),undefined);
+  assert.equal(a.run('line.formulas.Q'),a.run('`K${n+1}+P${n+1}`'));
+  assert.equal(a.run("cutCellStyle(line,'Q').fill"),'red');
+  assert.equal(a.run("rows.flatMap(r=>cutColumns.filter(([k])=>cutCellStyle(r,k).fill==='red')).length"),1);
+  assert.equal(a.run("rows.find(r=>r.kind==='receipt').values.I"),0);
+ }
+});

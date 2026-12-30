@@ -273,6 +273,16 @@
     return data;
   }
 
+  async function cutAdvisorCommission(group) {
+    if(!client)throw new Error('Inicia sesión para descargar el corte.');
+    const ticket=generation,advisor=workAdvisorId;
+    const {data,error}=await client.rpc('sicar_comision_asesor_corte',{grupo:Number(group)});
+    if(ticket!==generation||advisor!==workAdvisorId)throw new Error('El contexto de trabajo cambió.');
+    if(error)throw new Error(userMessage(error.message,'No se pudo calcular la comisión del corte. Intenta de nuevo.'));
+    if(!data||!['consigna','especial','total'].every(k=>typeof data[k]==='number'&&Number.isFinite(data[k])))throw new Error('No se recibió el cálculo del corte.');
+    return {consigna:data.consigna,especial:data.especial,total:data.total};
+  }
+
   async function verifyDeposits(group,folios){
     if(!client)throw new Error('Inicia sesión para verificar los folios.');
     const ticket=generation,advisor=workAdvisorId;
@@ -283,6 +293,6 @@
     return data;
   }
 
-  window.AmorRemote = {activate,leave,refresh,command,users,advisorCommission,auditPage,verifyDeposits,
+  window.AmorRemote = {activate,leave,refresh,command,users,advisorCommission,cutAdvisorCommission,auditPage,verifyDeposits,
     get live(){return client !== null;},get admin(){return role === 'admin';}};
 })();

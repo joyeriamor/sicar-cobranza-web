@@ -108,3 +108,21 @@ test('consulta la bitácora por acción, fechas y grupo, incluye nombre del auto
  assert.ok(calls.some(c=>c.join('|')==='range|100|199'));
  assert.ok(calls.some(c=>c.join('|')==='lt|fecha|2026-12-10T06:00:00.000Z'));
 });
+
+test('la comisión de corte es consultable por ambos roles, sin abrir la consulta administrativa',async()=>{
+ const data={consigna:597.15,especial:105.95,total:703.10};
+ const calls=[];
+ const {remote,api}=setup((name,args)=>{
+  calls.push([name,args]);
+  return name==='sicar_estado_incremental'?{data:{blocks:initialBlocks,removed:[]}}:{data};
+ });
+ await remote.activate(api,'usuario',()=>true);
+ const result=await remote.cutAdvisorCommission(2);
+ assert.equal(result.total,703.10);
+ assert.deepEqual(Object.keys(result),['consigna','especial','total']);
+ assert.equal(calls.at(-1)[0],'sicar_comision_asesor_corte');
+ assert.equal(calls.at(-1)[1].grupo,2);
+ await assert.rejects(remote.advisorCommission(2),/administrador/);
+ await remote.activate(api,'admin',()=>true);
+ assert.equal((await remote.cutAdvisorCommission(2)).total,703.10);
+});
