@@ -164,7 +164,7 @@ function previewOperation(){
     const removesCommission=correctingOperation&&r.saldo>0&&ledger.commissions.some(c=>c.sale===activeSale.id&&!c.paid);
     const commissionMessage=removesCommission?'La comisión pendiente se quitará al guardar.'
       :r.informativo?'Concepto informativo: no genera comisión.'
-      :r.comisionElegible?'La comisión se registrará como pendiente.':'La comisión no se habilita todavía.';
+      :r.comisionElegible?(r.saldo===0?'La comisión quedará marcada para pago, sin registrarse como pagada.':'La comisión se registrará como pendiente.'):'La comisión no se habilita todavía.';
     document.getElementById('op-result').innerHTML=`<dl class="calculation">${[...(r.autoAjuste?[['Nota de crédito ajustada',mxn(r.nota),true]]:[]),['Monto neto',mxn(r.montoNeto)],['Ganancia vendedora ('+r.porcentajeGanancia+'%)',mxn(r.gananciaVendedora)],['Ajuste',mxn(r.ajuste)],...(['Consigna','Consigna/PXC','Especial','Especial/Consigna'].includes(r.tipo)?[['Total a cobrar',mxn(r.totalAPagar),true]]:[]),['Pago anterior',mxn(input.acumulado)],[r.manejaAbonos?'Abono de hoy':'Importe informado',mxn(r.manejaAbonos?r.abonoActual:r.pagoCliente)],['Pago acumulado',mxn(r.pagoCliente),true],['Saldo al guardar',mxn(r.tipo==='Regalo'?0:r.saldo),true],['Comisión promotora',mxn(r.comisionPromotora),true]].map(([k,v,top])=>`<div${top?' class="summary-total summary-total-primary"':''}><dt>${k}</dt><dd class="money">${v}</dd></div>`).join('')}</dl><p class="muted">${commissionMessage}</p>${r.autoAjuste?`<p class="notice"><strong>Autoajuste:</strong> nota de crédito ${mxn(Number(input.nota))} → ${mxn(r.nota)}. Venta neta ${mxn(r.montoNeto)}; ${correctingOperation?'pago corregido':'abono real de hoy'} ${mxn(r.abonoActual)}. Se guardará el importe real, no el múltiplo capturado.</p>`:''}${activeOperation&&!correctingOperation&&!r.autoAjuste?'<p class="muted">La modalidad y su base están fijadas. Usa Modificar cobro para corregir los datos.</p>':''}`;
     error.textContent='';save.disabled=!!activeOperation&&activeOperation.saldo===0&&!correctingOperation;
   }catch(e){
@@ -195,25 +195,14 @@ function submitOperation(event){
     const next={...ledger,operations:[...ledger.operations.filter(o=>o.sale!==activeSale.id),operation],payments:[...ledger.payments],commissions:[...ledger.commissions]};
     const movement=r.manejaAbonos?r.abonoActual:0;
     if(movement>0)next.payments.push({id:crypto.randomUUID(),sale:activeSale.id,group:operation.group,amount:movement,method:document.getElementById('op-method').value,notes:operation.notes,date,tipo:r.tipo});
-    if(r.comisionElegible&&!existingCommission)next.commissions.push({id:'sale-'+activeSale.id,group:operation.group,paid:false,sale:activeSale.id,amount:r.comisionPromotora,tipo:r.tipo,date,selected:false});
-    else if(r.comisionElegible&&existingCommission&&!existingCommission.paid){next.commissions=next.commissions.map(c=>c.sale===activeSale.id?{...c,amount:r.comisionPromotora}:c);}
+    if(r.comisionElegible&&!existingCommission)next.commissions.push({id:'sale-'+activeSale.id,group:operation.group,paid:false,sale:activeSale.id,amount:r.comisionPromotora,tipo:r.tipo,date,selected:r.saldo===0&&r.pagoCliente>0});
+    else if(r.comisionElegible&&existingCommission&&!existingCommission.paid){next.commissions=next.commissions.map(c=>c.sale===activeSale.id?{...c,amount:r.comisionPromotora,selected:c.selected||(r.saldo===0&&r.pagoCliente>0&&activeOperation?.saldo>0)}:c);}
     next.absences=ledger.absences.filter(a=>a.group!==group||a.sale!==activeSale.id);
     next.audit=[...ledger.audit,{id:crypto.randomUUID(),date,group:operation.group,action:activeOperation?'cobro.abono':'cobro.registro',before:activeOperation||null,after:operation}];
     saveLedger(next);document.getElementById('operation-dialog').close();render();
-    const commission=confirmSettlementCommission(activeSale,operation);
-    if(!commission){toast('Cobro guardado en este navegador.');return;}
-    try{
-      commitCommand('commission.select',{id:commission.id});
-      toast('Cobro guardado. Comisión marcada para pago.');
-    }catch(e){toast(`Cobro guardado. Revisa la selección en Comisiones. ${e.message}`);}
+    const selected=next.commissions.some(c=>c.sale===activeSale.id&&c.selected&&!c.paid);
+    toast(selected?'Cobro guardado. Comisión marcada para pago.':'Cobro guardado en este navegador.');
   }catch(e){document.getElementById('op-error').textContent=e.message;}
-}
-function confirmSettlementCommission(sale,cobro){
-  if(!cobro||cobro.saldo!==0||cobro.pagoCliente<=0||sales.find(s=>s.id===sale.id)?.cancelledOn)return null;
-  const commission=ledger.commissions.find(c=>c.sale===sale.id&&c.group===cobro.group);
-  if(!commission||commission.paid||commission.selected||commission.amount<=0)return null;
-  return confirm(`La venta del folio ${sale.folio} quedó liquidada.\n\n¿Deseas marcar la comisión de ${sale.name} por ${mxn(commission.amount)} para pago?`)
-    ?commission:null;
 }
 function printCollectionTicket(sale,cobro,amount){
   if(!ledger.ticketsEnabled||!cobro||amount<=0||AmorRules.informativos.includes(cobro.tipo))return;
@@ -267,12 +256,8 @@ async function submitRemoteOperation(){
       ?`Folio pendiente. Saldo ${mxn(cobro.saldo)}.`
       :correction?'Corrección guardada.':'Cobro guardado.';
     if(!correction)printCollectionTicket(sale,cobro,cobro?.pagoCliente-(previous?.pagoCliente??0));
-    const commission=(!correction||previous?.tipo===cobro?.tipo)?confirmSettlementCommission(sale,cobro):null;
-    if(!commission){toast(notice);return;}
-    try{
-      const marked=await window.AmorRemote.command('commission.mark',{id:commission.id,amount:commission.amount});
-      toast(`${notice} ${marked.pagada?'La comisión ya está pagada.':'Comisión marcada para pago.'}`);
-    }catch(e){toast(`${notice} Revisa la selección en Comisiones. ${e.message}`);}
+    const selected=ledger.commissions.some(c=>c.sale===sale.id&&c.selected&&!c.paid);
+    toast(selected?notice+' Comisión marcada para pago.':notice);
   }catch(e){error.textContent=e.message;}
   finally{delete dialog.dataset.saving;save.disabled=false;}
 }

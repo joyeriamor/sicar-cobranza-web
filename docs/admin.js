@@ -426,9 +426,9 @@ document.addEventListener('change',event=>{
 let advisorCommissionResult=null;
 function clearAdvisorCommission(){advisorCommissionResult=null;}
 const advisorCommissionLabels=[
- ['base15','Base Consigna 15%'],['gastos','Gastos (descontados de consigna)'],['consigna15','Consigna 15%'],
+ ['base15','Base Consigna 15%'],['gastos','Gastos (descontados de la base de consigna)'],['atrasadas','Comisiones atrasadas pagadas (descontadas de la base)'],['consigna15','Consigna 15%'],
  ['base5','Base Consigna 5%'],['consigna5','Consigna 5%'],['promotora','Promotora 50% (5%)'],
- ['generada','Total consigna generada'],['atrasadas','Comisiones atrasadas'],['consigna_neta','Total consigna neto'],
+ ['consigna_neta','Total comisión consigna'],
  ['especial','Especial 5%'],['contado','Contado 5%'],['especial_contado','Total Especial / Contado'],
  ['recuperaciones','Recuperaciones 5%'],['total','TOTAL COMISIÓN ASESOR']
 ];

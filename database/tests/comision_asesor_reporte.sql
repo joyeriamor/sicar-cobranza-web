@@ -103,8 +103,49 @@ begin
       raise exception 'Se descontaron incorrectamente los gastos en porcentajes mixtos';
    end if;
    reset role;
+   -- Atrasada manual: pendiente no afecta ni el corte ni la base; pagada
+   -- reduce las bases antes de calcular los porcentajes, no la ganancia.
+   insert into public.comisiones_atrasadas(id_grupo,folio,cliente_nombre,monto,mes)
+   values(grupo,'ATR-'||sufijo,'Prueba atrasada',841,'2026-12');
+   if (app_private.sicar_resumen(grupo)->>'overdue')::numeric<>0 then
+     raise exception 'Se descontó una comisión atrasada pendiente en arqueo';
+   end if;
+   set local role authenticated;
+   if (public.sicar_comision_asesor_corte(grupo)->>'total')::numeric<>330 then
+     raise exception 'Se descontó una comisión atrasada sin pago al asesor';
+   end if;
+   reset role;
+   update public.comisiones_atrasadas set fecha_pago=now() where id_grupo=grupo;
+   if (app_private.sicar_resumen(grupo)->>'overdue')::numeric<>841 then
+     raise exception 'No se descontó una comisión atrasada pagada en arqueo';
+   end if;
+   set local role authenticated;
+   if (public.sicar_comision_asesor_corte(grupo)->>'total')::numeric<>287.95 then
+     raise exception 'La atrasada pagada debe reducir la base del 5%% antes del porcentaje';
+   end if;
+   reset role;
+   -- Liquidar una nota real por RPC selecciona la comisión en la misma
+   -- transacción. No hay pago hasta la confirmación en Comisiones.
+   insert into public.ventas(fecha,folio,cliente_nombre,monto,id_asesor)
+   values(current_date,'CA-N-'||sufijo,'Consigna nueva',2000,asesor) returning id into venta;
+   set local role authenticated;
+   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+     'group',abierto,'sale',venta,'tipo','Consigna','method','Efectivo','pago',200));
+   reset role;
+   select id into cobro from public.cobranzas where id_venta=venta;
+   if exists(select 1 from public.comisiones_pago where id_cobranza=cobro and (preseleccionada or pagada)) then
+     raise exception 'Abono parcial quedó marcado';
+   end if;
+   select version into consigna_id from public.cobranzas where id=cobro;
+   set local role authenticated;
+   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
+     'group',abierto,'sale',venta,'version',consigna_id,'tipo','Consigna','method','Efectivo','creditNoteFolio','NC-'||sufijo,'pago',1800));
+   reset role;
+   if not exists(select 1 from public.comisiones_pago where id_cobranza=cobro and preseleccionada and not pagada) then
+     raise exception 'Nota liquidada sin selección automática';
+   end if;
    raise exception using errcode='ZX001',message='Deshacer registros de prueba';
  exception when sqlstate 'ZX001' then null;
  end;
 end $test$;
-select 'OK: sin gastos 853.10, con gastos 703.10, 5% 305.00, porcentajes mixtos 330.00, igualdad admin/operador y permisos; datos revertidos' as resultado;
+select 'OK: sin gastos 853.10, con gastos 703.10, 5% 305.00, porcentajes mixtos 330.00, atrasadas pagadas, preselección automática, igualdad admin/operador y permisos; datos revertidos' as resultado;

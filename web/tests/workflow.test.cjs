@@ -72,23 +72,22 @@ test('En un pendiente el autoajuste envía el múltiplo original y muestra solo 
  assert.equal(a.run('requests[0].data.nota'),4100);
  assert.equal(a.run('requests[0].data.version'),3);
 });
-for(const type of ['Especial','Consigna'])test(`Marca la comisión de ${type} al confirmar la liquidación`,()=>{
+for(const type of ['Especial','Consigna'])test(`Marca automáticamente la comisión de ${type} al liquidar`,()=>{
  const a=start();
  a.run("var avisos=[];confirm=mensaje=>{avisos.push(mensaje);return true;};");
  capture(a,1,type,'500');
  assert.equal(a.run('avisos.length'),0);
  capture(a,1,type,String(a.run('balance(sales[0])')));
- assert.equal(a.run('avisos.length'),1);
- assert.match(a.run('avisos[0]'),/liquidada.*marcar la comisión/s);
+ assert.equal(a.run('avisos.length'),0);
  assert.equal(a.run('ledger.commissions[0].selected'),true);
  assert.equal(a.run('ledger.commissions[0].paid'),false);
 });
-test('Responder No conserva el cobro y deja la comisión pendiente',()=>{
+test('Liquidar no consulta y marca sin pagar',()=>{
  const a=start();
  a.run('confirm=()=>false');
  capture(a,1,'Especial','1200');
  assert.equal(a.run('balance(sales[0])'),0);
- assert.equal(a.run('ledger.commissions[0].selected'),false);
+ assert.equal(a.run('ledger.commissions[0].selected'),true);
  assert.equal(a.run('ledger.commissions[0].paid'),false);
 });
 test('Especial usa el folio de la venta desde el primer abono y en el reporte del corte',()=>{
@@ -123,7 +122,7 @@ test('Consigna pide y conserva el folio de crédito al pasar a liquidada',()=>{
  assert.equal(a.run('balance(sales[0])'),0);
  assert.equal(a.run("buildCutExport(ledger.groups[0]).find(row=>row.kind==='detail').values.B"),'00174');
 });
-test('El aviso usa la comisión confirmada por el servidor y solo solicita marcarla',async()=>{
+test('El servidor guarda la nota y selecciona la comisión en una misma operación',async()=>{
  const a=start();
  a.node('op-group').value='1';
  a.run(`var requests=[],avisos=[];
@@ -132,15 +131,16 @@ test('El aviso usa la comisión confirmada por el servidor y solo solicita marca
    requests.push([accion,datos]);
    if(accion==='cobro.guardar'){
     ledger.operations.push({sale:1,group:1,saldo:0,pagoCliente:1200});
-    ledger.commissions.push({sale:1,group:1,id:'77',amount:120,selected:false,paid:false});
+    ledger.commissions.push({sale:1,group:1,id:'77',amount:120,selected:true,paid:false});
     return {id:1};
    }
    return {seleccionada:true,pagada:false};
   }};`);
  await capture(a,1,'Especial','1200');
- assert.equal(a.run("requests.map(r=>r[0]).join()"),'cobro.guardar,commission.mark');
- assert.equal(a.run('JSON.stringify(requests[1][1])'),'{"id":"77","amount":120}');
- assert.match(a.run('avisos[0]'),/\$120\.00/);
+ assert.equal(a.run("requests.map(r=>r[0]).join()"),'cobro.guardar');
+ assert.equal(a.run('avisos.length'),0);
+ assert.equal(a.run('ledger.commissions[0].selected'),true);
+ assert.equal(a.run('ledger.commissions[0].paid'),false);
  assert.equal(a.node('operation-dialog').open,false);
 });
 test('El operador modifica cobros de su grupo activo mientras el corte esté abierto',async()=>{
@@ -541,7 +541,7 @@ test('Los módulos de trabajo solo muestran registros del asesor elegido',()=>{
  assert.equal(a.run('workGroup()'),undefined);
 });
 
-test('El corte incluye atrasadas sin pagar sin cambiar la plantilla y Promotora 50% va en especial',()=>{
+test('El corte muestra atrasadas sin pagar sin descontarlas ni cambiar la plantilla y Promotora 50% va en especial',()=>{
  const a=start();
  a.run(`ledger.operations=[{sale:1,group:1,tipo:'Promotora 50%',pagoCliente:500,saldo:0}];
   ledger.overdue=[{id:'1',group:1,name:'Atrasada sin pago',folio:'A1',amount:150,paid:false}];
@@ -551,7 +551,7 @@ test('El corte incluye atrasadas sin pagar sin cambiar la plantilla y Promotora 
  assert.equal(a.run("rowsCut.find(r=>r.values.D==='Atrasada sin pago').values.J"),150);
  assert.equal(a.run("rowsCut.find(r=>r.values.D==='Atrasada sin pago').values.L"),'Pendiente de pago');
  assert.equal(a.run("rowsCut.find(r=>r.values.D==='COMISIONES PAGADAS').values.Q"),0);
- assert.equal(a.run("AmorWorkflow.summary(ledger,1).total"),350);
+ assert.equal(a.run("AmorWorkflow.summary(ledger,1).total"),500);
  assert.equal(a.run('cutColumns.length'),19);
 });
 

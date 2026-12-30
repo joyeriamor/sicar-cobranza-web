@@ -38,10 +38,11 @@ begin
  previo:=public.sicar_pendientes_previsualizar(asesor,filas);
  perform public.sicar_pendientes_operar(gen_random_uuid(),'pending.import',jsonb_build_object('advisor',asesor,'rows',previo));
  if (select saldo from public.pendientes where id=cuenta)<>3000 then raise exception 'Duplicó descuento'; end if;
- r:=public.sicar_pendientes_operar(gen_random_uuid(),'pending.pay',jsonb_build_object('id',cuenta,'group',gb,'version',2,'amount',3000,'expectedBalance',3000,'expectedAmount',3000,'method','Transferencia','markCommission',true));
+ r:=public.sicar_pendientes_operar(gen_random_uuid(),'pending.pay',jsonb_build_object('id',cuenta,'group',gb,'version',2,'amount',3000,'expectedBalance',3000,'expectedAmount',3000,'method','Transferencia','markCommission',false));
  if (r->>'commission')::numeric<>500 or (r->>'balance')::numeric<>0 then raise exception 'Comisión pactada %',r; end if;
  if jsonb_array_length(public.sicar_pendiente_historial(cuenta)->'payments')<>2 then raise exception 'Historial o duplicación'; end if;
- select id into com from public.comisiones_pago where id_pendiente=cuenta;
+ select id into com from public.comisiones_pago where id_pendiente=cuenta and preseleccionada and not pagada;
+ if com is null then raise exception 'Liquidación de pendiente sin preselección automática'; end if;
  perform public.sicar_ejecutar(gen_random_uuid(),'commission.batch_pay',jsonb_build_object('group',ga,'arrears',true,'rows',jsonb_build_array(jsonb_build_object('id',com,'amount',500,'adjust20',null))));
  select id into cuenta from public.pendientes where id_asesor=asesor and folio='12346';
  r:=public.sicar_pendientes_operar(gen_random_uuid(),'pending.pay',jsonb_build_object('id',cuenta,'group',ga,'version',0,'amount',500,'expectedBalance',1850,'expectedAmount',500,'method','Efectivo'));

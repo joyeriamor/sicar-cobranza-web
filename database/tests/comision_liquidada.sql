@@ -28,6 +28,7 @@ begin
   perform public.sicar_ejecutar(gen_random_uuid(),'cobro.guardar',jsonb_build_object(
     'group',grupo,'sale',nota,'tipo','Consigna','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','200'));
   select cp.* into strict comision from public.comisiones_pago cp join public.cobranzas c on c.id=cp.id_cobranza where c.id_venta=nota;
+  if comision.preseleccionada or comision.pagada then raise exception 'Abono parcial marcado'; end if;
   datos := jsonb_build_object('id',comision.id,'amount',comision.monto);
   begin
     perform public.sicar_ejecutar(gen_random_uuid(),'commission.mark',datos);
@@ -41,6 +42,7 @@ begin
     'group',grupo,'sale',nota,'version',cobro_version,'tipo','Consigna','method','Efectivo','creditNoteFolio','NC-PRUEBA','pago','1800'));
   select cp.* into strict comision from public.comisiones_pago cp join public.cobranzas c on c.id=cp.id_cobranza where c.id_venta=nota;
   datos := jsonb_build_object('id',comision.id,'amount',comision.monto);
+  if not comision.preseleccionada or comision.pagada then raise exception 'Liquidación no dejó la comisión preseleccionada sin pagar'; end if;
   resultado := public.sicar_ejecutar(solicitud,'commission.mark',datos);
   if not (resultado->>'seleccionada')::boolean or (resultado->>'pagada')::boolean then
     raise exception 'La confirmación no dejó la comisión marcada y pendiente.';
@@ -48,7 +50,7 @@ begin
   if public.sicar_ejecutar(reintento,'commission.mark',datos) is distinct from resultado then
     raise exception 'Una segunda confirmación cambió la selección.';
   end if;
-  if (select count(*) from public.auditoria where accion='commission.mark')<>1 then
+  if (select count(*) from public.auditoria where accion='commission.mark')<>0 then
     raise exception 'La selección quedó duplicada en el historial.';
   end if;
   perform public.sicar_ejecutar(gen_random_uuid(),'commission.select',jsonb_build_object('id',comision.id));

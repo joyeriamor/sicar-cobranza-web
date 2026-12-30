@@ -104,7 +104,7 @@ function buildCutExport(group,advisorCommission=null){
    C:d.folio,D:d.name,I:d.amount,J:d.paid,K:d.difference,L:uses.length?undefined:d.tipo
   })));
  }
- // All overdue entries affect the accounting total, even if not marked paid.
+ // Mostrar también las pendientes, pero sólo las pagadas afectan el arqueo.
  const overdue=ledger.overdue.filter(c=>c.group===group.id);
  if(overdue.length)tableSection('COMISIONES ATRASADAS',overdue.map(c=>({C:c.folio,D:c.name,J:c.amount,L:c.paidAt||c.paid?undefined:'Pendiente de pago'})));
  rows.push(cutLine('section',{D:'CONTRATOS',K:'GASTOS'}));

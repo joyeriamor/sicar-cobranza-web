@@ -365,7 +365,7 @@ document.addEventListener('submit',async event=>{
  }
  const calc=updatePendingPay(f),p=pendingAccount,active=workGroup();
  if(!calc||!p||!active||active.id!==Number(f.dataset.group)||active.advisor!==String(p.id_asesor))return;
- const mark=calc.promoter>0?confirm(`El pendiente quedará liquidado. ¿Marcar la comisión de la promotora de ${mxn(calc.promoter)} para pago inmediato?`):false;
+ const mark=calc.promoter>0&&calc.balance===0;
  if(!confirm(`Registrar ${mxn(calc.payment)} en el corte ${active.name}. Saldo restante: ${mxn(calc.balance)}. ¿Confirmas?`))return;
  const v=pendingFormValues(f);pendingSaving=true;f.querySelector('#pending-pay-save').disabled=true;
  try{
