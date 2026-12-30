@@ -246,3 +246,7 @@ footer{align-items:center}
 .pending-dialog details{margin:1rem 0}
 @media(max-width:900px){.pending-filter{grid-template-columns:repeat(2,minmax(0,1fr))}.pending-filter button{justify-self:start}}
 @media(max-width:540px){.pending-filter{grid-template-columns:1fr}.pending-dialog{width:96vw}.pending-active select{max-width:100%}}
+.pending-sheet-scope{margin:1rem 0;padding:.9rem 1rem;border:1px solid var(--line);border-radius:8px}
+.pending-sheet-check{display:flex;align-items:center;gap:.6rem;margin-top:.65rem}
+.pending-sheet-check input{width:18px;height:18px;margin:0;accent-color:var(--green)}
+.pending-sheet-scope label[hidden]{display:none}

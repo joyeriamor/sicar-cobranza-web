@@ -61,14 +61,37 @@
   return {rows:parsed,issues};
  }
  function readSheet(sheet,date1904=false){
-  const imp=root.AmorImport;
+  const imp=root.AmorImport||require('./import.js');
   const rows=[];
   sheet.eachRow({includeEmpty:true},(row,index)=>{
    const data=[];
    for(let i=1;i<=Math.min(row.cellCount,100);i++)data[i-1]=imp.excelCellValue(row.getCell(i),'Folio');
    rows[index-1]=data;
   });
+  if(!rows.some(row=>row?.some(v=>v!=null&&String(v).trim())))return {rows:[],issues:[]};
   return parse(Array.from(rows,r=>r||[]),date1904);
+ }
+ // Validate the entire selection together; a folio cannot belong to two
+ // imported sheets for the same advisor without a deliberate resolution.
+ function readWorkbook(book,onlySheet=null){
+  const rows=[],issues=[],sheets=[],seen=new Map();
+  const selected=onlySheet===null?book.worksheets:[book.worksheets[onlySheet]].filter(Boolean);
+  if(!selected.length)return {rows,issues:[{message:'No hay hojas para importar.'}],sheets};
+  for(const sheet of selected){
+   const parsed=readSheet(sheet,book.properties?.date1904);
+   sheets.push({name:sheet.name,count:parsed.rows.length});
+   issues.push(...parsed.issues.map(issue=>({...issue,sheet:sheet.name})));
+   for(const row of parsed.rows){
+    if(seen.has(row.folio)){
+     issues.push({sheet:sheet.name,message:'Folio '+row.folio+' repetido, también aparece en la hoja «'+seen.get(row.folio)+'».'});
+     continue;
+    }
+    seen.set(row.folio,sheet.name);rows.push(row);
+   }
+  }
+  if(rows.length>2000)issues.push({message:'El libro supera el máximo de 2,000 pendientes por importación. Divide el archivo en partes.'});
+  if(!rows.length&&!issues.length)issues.push({message:'No se encontraron pendientes en las hojas seleccionadas.'});
+  return {rows,issues,sheets};
  }
  const full=p=>Number(p.origen.restructure)===0&&Number(p.origen.consigna)>=5000&&!p.modalidad;
  const cents=value=>Math.round(Number(value)*100)/100;
@@ -92,7 +115,7 @@
   if(payment>due||payment<0)throw Error('El abono no puede superar el saldo.');
   return {due,payment,balance:cents(due-payment),promoter:payment>0&&cents(due-payment)===0?commission:0,advisor:Math.floor((rules.centavos(payment)*5+50)/100)/100};
  }
- const api={parse,readSheet,full,calculation,dateValue};
+ const api={parse,readSheet,readWorkbook,full,calculation,dateValue};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  else root.AmorPending=api;
 })(globalThis);
@@ -170,7 +193,10 @@ function openPendingImport(){
  d.innerHTML=pendingDialogTitle('Importar pendientes')+`<form id="pending-import-form">
  <div class="form-grid"><label>Asesor al que se cargará el archivo<select name="advisor" required>${pendingAdvisorOptions(operatorWorkspace()?workAdvisorId:(pendingFilters.advisor||workGroup()?.advisor||''))}</select></label>
  <label>Archivo Excel<input type="file" name="file" accept=".xlsx" required></label>
- <label>Hoja<select name="sheet" disabled required><option value="">Selecciona archivo</option></select></label></div>
+ </div><div class="pending-sheet-scope">
+ <strong id="pending-sheet-count">Se importarán todas las hojas del Excel.</strong>
+ <label class="pending-sheet-check"><input type="checkbox" name="onlySheet" disabled> Importar únicamente una hoja específica</label>
+ <label id="pending-sheet-field" hidden>Hoja<select name="sheet" disabled><option value="">Selecciona archivo</option></select></label></div>
  <p class="muted">Usa el formato con fecha, folio, consigna, especial, comisión, abonos, saldo y reestructuración. Se guarda el grupo original del Excel.</p>
  <div id="pending-import-preview"></div><p class="management-error" role="alert" id="pending-import-status"></p>
  <div class="dialog-actions"><button class="button secondary" type="button" data-pending-close>Cancelar</button><button class="button secondary" type="button" data-pending-preview disabled>Previsualizar</button><button class="button primary" type="submit" disabled id="pending-import-save">Guardar cambios</button></div></form>`;
@@ -185,19 +211,28 @@ function pendingChangeDetails(p){
   return `<div><strong>${t}:</strong> ${format(p.before[k])} → ${format(p.row[k])}</div>`;
  }).join('')||'Sin cambios en el archivo';
 }
-function pendingShowPreview(result,issues){
+function pendingShowPreview(result,issues,sheets=[]){
  const root=document.getElementById('pending-import-preview');
  const changed=result.filter(p=>p.status!=='sin_cambios'||p.conflict);
  const count=key=>result.filter(p=>p.status===key).length;
  root.innerHTML=`<div class="pending-preview-totals"><strong>${count('nuevo')} nuevos · ${count('actualizar')} por actualizar · ${count('sin_cambios')} sin cambios</strong>
+ ${sheets.length?'<p class="muted">'+sheets.length+' '+(sheets.length===1?'hoja revisada':'hojas revisadas')+' · '+sheets.reduce((n,s)=>n+s.count,0)+' folios detectados</p><details><summary>Detalle por hoja</summary>'+sheets.map(s=>'<div>'+esc(s.name)+' · '+s.count+' folios</div>').join('')+'</details>':''}
  <p class="muted">Los saldos nuevos ya consideran los abonos del archivo; no volveremos a descontar el historial web.</p></div>
- ${issues.length?`<div class="management-error">${issues.slice(0,30).map(i=>`<div>Fila ${i.row}: ${esc(i.message)}</div>`).join('')}${issues.length>30?` y ${issues.length-30} advertencias más.`:''}</div>`:''}
+ ${issues.length?`<div class="management-error">${issues.slice(0,30).map(i=>`<div>${i.sheet?'Hoja «'+esc(i.sheet)+'» · ':''}${i.row?'Fila '+i.row+': ':''}${esc(i.message)}</div>`).join('')}${issues.length>30?` y ${issues.length-30} advertencias más.`:''}</div>`:''}
  ${changed.length?`<div class="table-scroll pending-preview-table"><table><thead><tr><th>Folio / cliente</th><th>Estado</th><th>Saldo antes</th><th>Saldo después</th><th>Cambios</th></tr></thead><tbody>${changed.map(p=>`<tr><td>${esc(p.row.folio)}<small class="pending-sub">${esc(p.row.name)}</small></td><td>${esc(p.status==='nuevo'?'Nuevo':'Actualizar')}</td><td>${p.balanceBefore==null?'—':mxn(p.balanceBefore)}</td><td><strong>${mxn(p.balanceAfter)}</strong></td><td>${pendingChangeDetails(p)}${p.balanceBefore!=null&&p.balanceAfter>p.balanceBefore?`<p class="management-error">Atención: aumenta el saldo.</p>`:''}${p.conflict?`<p class="management-error">${esc(p.conflict)}</p>`:''}</td></tr>`).join('')}</tbody></table></div>`:''}`;
+}
+function syncPendingSheetScope(form){
+ const single=!!(pendingBook&&form.elements.onlySheet.checked);
+ document.getElementById('pending-sheet-field').hidden=!single;
+ form.elements.sheet.disabled=!single;
+ form.elements.sheet.required=single;
+ const count=pendingBook?.worksheets.length??0;
+ document.getElementById('pending-sheet-count').textContent=single?'Se importará únicamente la hoja seleccionada.':count?'Se importarán todas las hojas ('+count+').':'Se importarán todas las hojas del Excel.';
 }
 async function readPendingFile(form){
  const ticket=++pendingDialogRequest, file=form.elements.file.files[0];
  pendingBook=null;pendingPreview=null;pendingPreviewAdvisor=null;
- form.elements.sheet.disabled=true;form.elements.sheet.innerHTML='<option value="">Selecciona archivo</option>';
+ form.elements.onlySheet.checked=false;form.elements.onlySheet.disabled=true;syncPendingSheetScope(form);form.elements.sheet.innerHTML='<option value="">Selecciona archivo</option>';
  form.querySelector('[data-pending-preview]').disabled=true;document.getElementById('pending-import-save').disabled=true;
  document.getElementById('pending-import-preview').innerHTML='';
  const status=document.getElementById('pending-import-status');status.textContent='Leyendo archivo…';
@@ -206,21 +241,21 @@ async function readPendingFile(form){
   const ExcelJS=await AmorImport.loadExcel(),book=new ExcelJS.Workbook();await book.xlsx.load(await file.arrayBuffer());
   if(ticket!==pendingDialogRequest||!form.isConnected)return;
   pendingBook=book;form.elements.sheet.innerHTML=book.worksheets.map((s,i)=>`<option value="${i}">${esc(s.name)}</option>`).join('');
-  form.elements.sheet.disabled=false;form.querySelector('[data-pending-preview]').disabled=false;status.textContent='Selecciona la hoja y el asesor.';
+  form.elements.onlySheet.disabled=book.worksheets.length<=1;syncPendingSheetScope(form);form.querySelector('[data-pending-preview]').disabled=!book.worksheets.length;status.textContent=book.worksheets.length?'Selecciona el asesor y previsualiza la importación.':'El Excel no contiene hojas.';
  }catch(error){if(ticket===pendingDialogRequest)status.textContent=error.message;}
 }
 async function previewPending(form){
  const ticket=++pendingDialogRequest, status=document.getElementById('pending-import-status'),save=document.getElementById('pending-import-save');
  pendingPreview=null;save.disabled=true;
- const advisor=form.elements.advisor.value,sheet=pendingBook?.worksheets[Number(form.elements.sheet.value)];
- if(!advisor||!sheet){status.textContent='Selecciona el asesor y la hoja.';return;}
+ const advisor=form.elements.advisor.value,onlySheet=form.elements.onlySheet.checked?Number(form.elements.sheet.value):null;
+ if(!advisor||!pendingBook){status.textContent='Selecciona el asesor y el archivo.';return;}
  status.textContent='Validando pendientes…';
  try{
-  const parsed=AmorPending.readSheet(sheet,pendingBook.properties?.date1904);
-  if(parsed.issues.length||!parsed.rows.length){pendingShowPreview([],parsed.issues);status.textContent='Corrige los errores del Excel antes de guardarlo.';return;}
+  const parsed=AmorPending.readWorkbook(pendingBook,onlySheet);
+  if(parsed.issues.length||!parsed.rows.length){pendingShowPreview([],parsed.issues,parsed.sheets);status.textContent='Corrige los errores del Excel antes de guardarlo.';return;}
   const result=await window.AmorRemote.pendingPreview(advisor,parsed.rows);
   if(ticket!==pendingDialogRequest||!form.isConnected)return;
-  pendingPreview=result;pendingPreviewAdvisor=advisor;pendingShowPreview(result,[]);
+  pendingPreview=result;pendingPreviewAdvisor=advisor;pendingShowPreview(result,[],parsed.sheets);
   const conflict=result.some(p=>p.conflict);save.disabled=conflict||!result.some(p=>p.status!=='sin_cambios');
   status.textContent=conflict?'Resuelve los conflictos antes de guardar.':save.disabled?'No hay cambios que guardar.':'Revisa y confirma los cambios.';
  }catch(error){if(ticket===pendingDialogRequest)status.textContent=error.message;}
@@ -284,9 +319,11 @@ document.addEventListener('change',event=>{
  if(f?.id==='pending-pay-form'){updatePendingPay(f);return;}
  if(f?.id==='pending-import-form'){
   if(t.name==='file'){void readPendingFile(f);return;}
-  if(t.name==='advisor'||t.name==='sheet'){
+  if(t.name==='advisor'||t.name==='sheet'||t.name==='onlySheet'){
+   if(t.name==='onlySheet')syncPendingSheetScope(f);
    if(pendingBook)pendingDialogRequest++;pendingPreview=null;pendingPreviewAdvisor=null;
    document.getElementById('pending-import-save').disabled=true;document.getElementById('pending-import-preview').innerHTML='';
+   if(pendingBook)document.getElementById('pending-import-status').textContent='Previsualiza la nueva selección antes de guardar.';
   }
  }
 });
