@@ -860,3 +860,34 @@ test('Una reimportación real envía folios conocidos para permitir el cruce his
  assert.match(a.node('import-preview').innerHTML,/se compararán los folios con Diferencias/);
  assert.equal(a.node('import-save').disabled,false);
 });
+
+test('Bono de Casa muestra el importe real, calcula el excedente y confirma sólo lo cobrado',()=>{
+ const a=start();
+ a.run(`window.AmorRemote={live:true,admin:true};
+  ledger.bonusPlans={1:{nivel:12,personasMinimo1500:0,bonoCasa:1200,bonoEfectivo:0,premios:[]}};
+  activeGroupId=1;routeFilter='';`);
+ const html=a.run('bonosView()');
+ assert.match(html,/Bono de Casa[\s\S]*Importe real del ticket SICAR[\s\S]*Diferencia a cobrar/);
+ assert.equal(a.run("bonusExcess(1200,'1275.35')"),75.35);
+ assert.equal(a.run("bonusExcess(1200,'1200')"),0);
+ assert.equal(a.run("bonusExcess(1200,'1000')"),0);
+ assert.throws(()=>a.run("bonusExcess(1200,'0')"),/total del documento/);
+ a.run(`var bonusOutput={},bonusButton={dataset:{bonusSubmit:'Registrar bono de casa'}},
+  bonusForm={elements:{expected:{value:'1200'},documentAmount:{value:'1275.35'}},
+  querySelector:k=>k==='[data-bonus-excess]'?bonusOutput:bonusButton};
+  previewBonusExcess(bonusForm)`);
+ assert.equal(a.run('bonusOutput.textContent'),'$75.35');
+ assert.equal(a.run('bonusButton.textContent'),'Registrar y cobrar $75.35');
+ assert.equal(a.run('bonusButton.disabled'),false);
+ a.run("bonusForm.elements.documentAmount.value='1100';previewBonusExcess(bonusForm)");
+ assert.equal(a.run('bonusOutput.textContent'),'$0.00');
+ assert.equal(a.run('bonusButton.textContent'),'Registrar bono de casa');
+ a.run("bonusForm.elements.documentAmount.value='';previewBonusExcess(bonusForm)");
+ assert.equal(a.run('bonusButton.disabled'),true);
+ assert.match(a.run("bonusRegistrationMessage({bonus:'casa',expected:1200,documentAmount:1275.35})"),/Diferencia a cobrar: \$75\.35[\s\S]*cobraste la diferencia/);
+ assert.match(a.run("bonusRegistrationMessage({bonus:'casa',expected:1200,documentAmount:1100})"),/sin diferencia a cobrar/);
+ a.run("ledger.differences=[{group:1,tipo:'Bono de Casa',name:'Ganadora',folio:'NC123',amount:1200,paid:1275.35,difference:75.35}]");
+ assert.match(a.run('bonosView()'),/Diferencia cobrada[\s\S]*\$75\.35/);
+ assert.equal(a.run('AmorWorkflow.summary(ledger,1).differences'),75.35);
+ assert.match(a.run("JSON.stringify(buildCutExport(ledger.groups[0]).find(r=>r.kind==='aux'&&r.values.C==='NC123'))"),/"K":75\.35/);
+});

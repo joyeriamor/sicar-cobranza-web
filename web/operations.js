@@ -262,6 +262,33 @@ async function submitRemoteOperation(){
   finally{delete dialog.dataset.saving;save.disabled=false;}
 }
 const bonusTypes=['Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar'];
+function bonusExcess(authorized,ticket){
+  const allowed=AmorRules.centavos(authorized),total=AmorRules.centavos(ticket);
+  if(total<=0)throw new Error('Captura el total del documento de SICAR.');
+  return Math.max(0,total-allowed)/100;
+}
+function previewBonusExcess(form){
+  const output=form.querySelector('[data-bonus-excess]');
+  if(!output)return;
+  const button=form.querySelector('[data-bonus-submit]');
+  try{
+    const excess=bonusExcess(form.elements.expected.value,form.elements.documentAmount.value);
+    output.textContent=mxn(excess);
+    button.textContent=excess>0?'Registrar y cobrar '+mxn(excess):button.dataset.bonusSubmit;
+    button.disabled=false;
+  }catch{
+    output.textContent='—';
+    button.textContent=button.dataset.bonusSubmit;
+    button.disabled=true;
+  }
+}
+function bonusRegistrationMessage(data){
+  if(data.bonus==='efectivo')return '¿Registrar el bono completo para este grupo?';
+  const excess=bonusExcess(data.expected,data.documentAmount);
+  return excess>0
+    ?'Bono autorizado: '+mxn(Number(data.expected))+'\nTotal del ticket SICAR: '+mxn(Number(data.documentAmount))+'\nDiferencia a cobrar: '+mxn(excess)+'\n\n¿Confirmas que cobraste la diferencia y deseas registrarla en el corte?'
+    :'¿Registrar el bono completo sin diferencia a cobrar?';
+}
 function bonosView(){
   const selected=routeFilter===''?Math.max(0,ledger.groups.findIndex(g=>g.id===activeGroupId)):Number(routeFilter);
   const group=workGroups().find(g=>g.id===ledger.groups[selected]?.id)||workGroups()[0];
@@ -273,15 +300,19 @@ function bonosView(){
   const b=ledger.bonusPlans?.[group.id]||AmorRules.bonos(documents);
   const register=(key,type,amount,name)=>{
     const prior=ledger.differences.find(d=>d.group===group.id&&d.tipo===type);
-    if(prior)return `<p>Registrado · ${esc(prior.name)} · ${mxn(prior.amount)} · ${esc(prior.folio)}</p><p class="muted">Objetivo ${mxn(amount)} · Diferencia frente a objetivo ${mxn(amount-prior.amount)}</p>`;
+    if(prior)return `<p>Registrado · ${esc(prior.name)} · ${mxn(prior.amount)} · ${esc(prior.folio)}</p>
+      ${key!=='efectivo'?`<div class="summary-total"><span class="total-label">Diferencia cobrada</span><strong class="total-amount money">${mxn(Math.max(0,Number(prior.difference??(prior.paid-prior.amount))||0))}</strong></div>`:''}
+      <p class="muted">Objetivo ${mxn(amount)} · Diferencia frente a objetivo ${mxn(amount-prior.amount)}</p>`;
     if(!amount||!group.open||!window.AmorRemote?.live||!canWriteInGroup(group.id))return '';
     const isCash=key==='efectivo';
     return `<form data-command="bonus.register"><input type="hidden" name="group" value="${group.id}">
       <input type="hidden" name="bonus" value="${key}"><input type="hidden" name="expected" value="${amount}">
       <div class="form-grid">${field('name','Nombre de la ganadora','text',name||'',name?'readonly':'maxlength="200"')}
-      ${isCash?'':field('folio','Folio del documento SICAR','text','','maxlength="80"')+field('documentAmount','Total del documento SICAR','number',amount,'min="0.01" step="0.01"')}</div>
+      ${isCash?'':field('folio','Folio del documento SICAR','text','','maxlength="80"')+field('documentAmount','Importe real del ticket SICAR','number',amount,'min="0.01" step="0.01"')}</div>
+      ${isCash?'':`<div class="summary-total summary-total-primary"><span class="total-label">Diferencia a cobrar</span><output class="total-amount money" data-bonus-excess aria-live="polite">${mxn(0)}</output></div>
+      <p class="muted">Si el ticket excede el bono autorizado, cobra únicamente la diferencia. Se incluirá en este corte.</p>`}
       <p class="management-error" role="alert"></p><div class="dialog-actions">
-      <button class="button secondary" type="submit">Registrar ${esc(type.toLowerCase())}</button></div></form>`;
+      <button class="button secondary" type="submit"${isCash?'':` data-bonus-submit="Registrar ${esc(type.toLowerCase())}"`}>Registrar ${esc(type.toLowerCase())}</button></div></form>`;
   };
   return head('Bonos por grupo','Cuenta el documento elegible de mayor importe de cada persona.')
     +`<section class="panel report-card"><label>Grupo<select id="bonus-route">${ledger.groups.map((g,i)=>canViewWorkGroup(g.id)?`<option value="${i}" ${g.id===group.id?'selected':''}>${esc(groupCaption(g))}</option>`:'').join('')}</select></label>
@@ -296,6 +327,9 @@ function bonosView(){
         :'<p class="empty">Aún no se autorizan premios en este grupo.</p>'}
       ${group.open?'':'<p class="muted">El corte está cerrado.</p>'}</section>`;
 }
+document.addEventListener('input',event=>{
+  if(event.target.form?.dataset.command==='bonus.register'&&event.target.name==='documentAmount')previewBonusExcess(event.target.form);
+});
 document.addEventListener('change',event=>{
   if(event.target.id==='bonus-route'){routeFilter=event.target.value;render();}
 });

@@ -484,7 +484,7 @@ document.addEventListener('submit',async event=>{
   if(action==='group.rename'&&operatorWorkspace())throw new Error('Esta acción requiere acceso de administrador.');
   if(data.group&&!canWriteInGroup(data.group))throw new Error('Selecciona este grupo como grupo de trabajo.');
   if(action==='admin.group.move'&&!confirm('¿Mover este movimiento al grupo seleccionado?'))return;
-  if(action==='bonus.register'&&!confirm('¿Registrar el bono completo para este grupo?'))return;
+  if(action==='bonus.register'&&!confirm(bonusRegistrationMessage(data)))return;
   if(action==='group.close'){
    data.expenses=[...form.querySelectorAll('[data-expense-row]')].map(row=>({concept:row.querySelector('[name="expenseConcept"]').value,monto:row.querySelector('[name="expenseAmount"]').value}));
    if(save)save.disabled=true;
