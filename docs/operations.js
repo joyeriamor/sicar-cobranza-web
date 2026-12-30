@@ -51,7 +51,8 @@ function operationDialog(){
 let activeSale,activeOperation,correctingOperation=false,operationAutoAdjustment;
 function openOperation(id,correction=false){
   if(workSales().find(s=>s.id===Number(id))?.cancelledOn){toast('Este folio está cancelado.');return;}
-  const list=workSales().filter(s=>!s.cancelledOn);
+  if(isInformativeSale(workSales().find(s=>s.id===Number(id)))){openInformativeSale(Number(id));return;}
+  const list=workSales().filter(s=>!s.cancelledOn&&!isInformativeSale(s));
   if(!list.length){toast('No hay ventas disponibles para registrar cobros.');return;}
   const requested=list.find(s=>s.id===Number(id));
   if(id&&!requested){toast('El folio no está disponible para este asesor.');return;}

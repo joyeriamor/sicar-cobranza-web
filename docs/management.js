@@ -199,20 +199,21 @@ function groupsView(){
     <tbody>${entries}</tbody></table></div></section>`;
 }
 const differenceTypes=['PXC','Garantía','Contado','Cartón','REGALO X VTA ESP','REGALO AUTORIZADO','CANCELACION N. CREDITO','DEVOLUCION N. CREDITO','Bono Invitada','Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar','Bono de Casa','Bono en Efectivo'];
+const auxiliaryTabs={differences:'Diferencias',enrollments:'Inscripciones',overdue:'Comisiones atrasadas'};
 let auxiliaryTab='differences',auxiliaryQuery='';
 function auxiliaryTotals(){
  const group=workGroup();
  const entries=kind=>workEntries(ledger[kind]).filter(e=>!group||e.group===group.id);
  return [['Contratos',entries('enrollments'),'amount'],['Comisiones atrasadas',entries('overdue'),'amount'],
-  ['Recuperaciones',entries('recoveries'),'amount'],['Diferencias',entries('differences'),'paid']]
+  ['Diferencias',entries('differences'),'paid']]
   .map(([label,list,key])=>[label,list.length,list.reduce((sum,x)=>sum+Math.round(Number(x[key]||0)*100),0)/100]);
 }
 function auxiliaryView(){
- const tabs={differences:'Diferencias',recoveries:'Recuperaciones',enrollments:'Inscripciones',overdue:'Comisiones atrasadas'};
+ const tabs=auxiliaryTabs;
+ if(!Object.hasOwn(tabs,auxiliaryTab))auxiliaryTab='differences';
  const common=groupSelect()+field('name','Cliente');
  let form='';
  if(auxiliaryTab==='differences')form=formBox('difference.create','Registrar diferencia',common+field('folio','Folio')+`<label>Concepto<select name="tipo">${differenceTypes.filter(t=>!window.AmorRemote?.live||!['Bono de Casa','Bono en Efectivo','Bono Primer Lugar','Bono Segundo Lugar','Bono Tercer Lugar'].includes(t)).map(t=>`<option>${esc(t)}</option>`).join('')}</select></label>`+field('amount','Monto otorgado','number',0,'min="0" step="0.01"')+field('paid','Pago recibido','number',0,'min="0" step="0.01"')+'<label>Observaciones<textarea name="notes" maxlength="300"></textarea></label><div class="summary-total"><span class="total-label">Diferencia</span><output class="total-amount money" data-difference-preview>$0.00</output></div>');
- if(auxiliaryTab==='recoveries')form=formBox('recovery.create','Registrar recuperación',common+field('folio','Folio')+field('amount','Abono recuperado','number','','min="0.01" step="0.01"')+field('month','Mes de origen')+field('originGroup','Grupo de origen')+'<label>Modalidad<select name="tipo"><option>Consigna</option><option>Especial</option></select></label>');
  if(auxiliaryTab==='enrollments')form=formBox('enrollment.create','Registrar inscripción',common+field('amount','Costo de inscripción','number',100,'min="1" step="0.01"'));
  if(auxiliaryTab==='overdue')form=formBox('overdue.create','Registrar comisión atrasada',common+field('folio','Grupo de referencia')+field('month','Mes de comisión')+field('amount','Comisión por pagar','number','','min="1" step="0.01"'));
  const list=workEntries(ledger[auxiliaryTab]).filter(x=>!workGroup()||x.group===workGroup().id)
@@ -473,6 +474,7 @@ document.addEventListener('submit',async event=>{
  const save=form.querySelector('button[type=submit],button:not([type])');
  if(save?.disabled)return;
  try{
+  if(action==='recovery.create')throw new Error('Registra las recuperaciones desde el módulo Pendientes.');
   const data=Object.fromEntries(new FormData(form));
   if(action==='admin.record.edit'&&data.kind==='commissions'&&form.elements.paid){
    if(form.elements.paid.checked&&!data.paidAt)throw new Error('Captura la fecha de pago o desmarca Comisión pagada.');
@@ -552,7 +554,7 @@ document.addEventListener('click',async event=>{
     form.querySelector('select,input,button').focus();
    }
   }
-  if(target.dataset.auxTab){auxiliaryTab=target.dataset.auxTab;auxiliaryQuery='';render();}
+  if(Object.hasOwn(auxiliaryTabs,target.dataset.auxTab)){auxiliaryTab=target.dataset.auxTab;auxiliaryQuery='';render();}
   if(target.dataset.cut){
    const g=pickCutGroup(target.dataset.cut);
    if(!g.open&&ledger.closings.some(c=>c.group===g.id))openCutHistory(g.id);
@@ -593,7 +595,7 @@ const auditActions=Object.freeze({
  'group.create':'Apertura de corte','group.rename':'Cambio de nombre del grupo','group.close':'Cierre de corte',
  'group.assign':'Cambio de acceso al grupo','admin.group.reopen':'Reapertura de corte','admin.group.remove':'Eliminación de grupo',
  'admin.group.move':'Traslado de registro entre grupos','sale.create':'Registro de folio','sale.import':'Importación de reporte',
- 'sale.attendance':'Registro de asistencia','cobro.guardar':'Registro de cobro','cobro.corregir':'Corrección de cobro',
+ 'sale.informative':'Asignación de folio informativo','sale.attendance':'Registro de asistencia','cobro.guardar':'Registro de cobro','cobro.corregir':'Corrección de cobro',
  'commission.mark':'Marcación de comisión','commission.select':'Selección de comisión','commission.pay':'Pago de comisión',
  'commission.batch_select':'Selección de comisiones','commission.batch_pay':'Pago de comisiones',
  'pending.import':'Importación de pendientes','pending.pay':'Abono de pendiente',
@@ -678,7 +680,8 @@ function auditSummary(a){
   case 'commission.batch_pay':case 'commission.batch_select':
    if(d.cantidad!=null)parts.push(d.cantidad+' comisiones');add('Total:',d.total);break;
   case 'sale.import':
-   if(d.insertadas!=null)parts.push(d.insertadas+' nuevos · '+(d.duplicadas??0)+' repetidos · '+(d.canceladas??0)+' cancelados');break;
+   if(d.insertadas!=null)parts.push(d.insertadas+' nuevos · '+(d.duplicadas??0)+' repetidos · '+(d.canceladas??0)+' cancelados');if(d.informativas)parts.push(d.informativas+' informativos');if(d.informativas_por_revisar)parts.push(d.informativas_por_revisar+' coincidencias por revisar');break;
+  case 'sale.informative':parts.push('Informativo sin ingreso ni comisión nueva');break;
   case 'group.rename':if(b.nombre&&d.nombre)parts.push(b.nombre+' → '+d.nombre);break;
   case 'sale.attendance':if(d.no_llego!=null)parts.push(d.no_llego?'No llegó':'Asistencia restablecida');break;
   case 'commission.mark':case 'commission.select':

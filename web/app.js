@@ -18,24 +18,26 @@ const mxn=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maxi
 const summaryTotal=(label,amount,primary=false)=>`<div class="summary-total${primary?' summary-total-primary':''}"><span class="total-label">${label}</span><strong class="total-amount money">${mxn(amount)}</strong></div>`;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const normalize=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const isInformativeSale=s=>!!s?.informative?.length;
+const informativeType=s=>[...new Set((s?.informative||[]).map(r=>r.tipo))].join(' / ');
 const paid=s=>operationFor(s)?.pagoCliente||0;
-const balance=s=>s.cancelledOn?0:operationFor(s)?.saldo??s.amount;
+const balance=s=>s.cancelledOn||isInformativeSale(s)?0:operationFor(s)?.saldo??s.amount;
 function stateBadge(state){
- const tone={Pendiente:'pendiente',Liquidado:'liquidado',Cancelado:'cancelled','Con abonos':'gray','No llegó':'pendiente'};
+ const tone={Pendiente:'pendiente',Liquidado:'liquidado',Cancelado:'cancelled',Informativo:'gray','Con abonos':'gray','No llegó':'pendiente'};
  return `<span class="pill ${tone[state]||'gray'}">${esc(state)}</span>`;
 }
-const status=s=>s.cancelledOn?'Cancelado':balance(s)===0?'Liquidado':absenceInGroup(s,attendanceGroup(s)?.id)?'No llegó':paid(s)>0?'Con abonos':'Pendiente';
+const status=s=>s.cancelledOn?'Cancelado':isInformativeSale(s)?'Informativo':balance(s)===0?'Liquidado':absenceInGroup(s,attendanceGroup(s)?.id)?'No llegó':paid(s)>0?'Con abonos':'Pendiente';
 const initials=s=>String(s).trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('');
 const routeLabel=sale=>{
  const advisor=ledger.advisors.find(a=>a.id===sale.advisor);
- const group=ledger.groups.find(g=>g.id===operationFor(sale)?.group);
+ const group=ledger.groups.find(g=>g.id===collectionGroupId(sale));
  return group?groupCaption(group)+(advisor?.routeNumber?' · Ruta '+advisor.routeNumber:''):'';
 };
 const liveMode=()=>!!window.AmorRemote?.live;
 const withinCollectionDates=s=>page!=='cobranza'||(!collectionFrom&&!collectionTo)||
   (s.date&&(!collectionFrom||s.date>=collectionFrom)&&(!collectionTo||s.date<=collectionTo));
 // A sale belongs to a group after its collection is recorded, not when it is imported.
-const collectionGroupId=s=>operationFor(s)?.group??null;
+const collectionGroupId=s=>operationFor(s)?.group??s.informativeGroup??null;
 const collectionAdvisors=()=>ledger.advisors.filter(a=>!operatorWorkspace()||a.id===workAdvisorId);
 const withinCollectionGroup=s=>collectionGroupFilter===''||(collectionGroupFilter==='unassigned'?collectionGroupId(s)===null:String(collectionGroupId(s))===collectionGroupFilter);
 const filtered=()=>workSales().filter(s=>(!query||normalize(s.name+' '+s.folio).includes(normalize(query)))&&(!collectionRouteFilter||String(s.advisor)===collectionRouteFilter)&&withinCollectionGroup(s)&&(!statusFilter||status(s)===statusFilter)&&withinCollectionDates(s));
@@ -50,7 +52,7 @@ function filterBar(){return `<div class="filters collection-filters">
  <div class="search"><span>⌕</span><input id="search" aria-label="Buscar cliente o folio" placeholder="Buscar cliente o folio…" value="${esc(query)}"></div>
  <select id="route-filter" aria-label="Filtrar por ruta"><option value="">Todas las rutas</option>${collectionAdvisors().map(a=>`<option value="${esc(a.id)}" ${collectionRouteFilter===String(a.id)?'selected':''}>${esc(advisorCaption(a))}</option>`).join('')}</select>
  <select id="group-filter" aria-label="Filtrar por grupo o corte"><option value="">Todos los grupos</option><option value="unassigned" ${collectionGroupFilter==='unassigned'?'selected':''}>Sin grupo asignado</option>${workGroups().filter(g=>!collectionRouteFilter||String(g.advisor)===collectionRouteFilter).map(g=>`<option value="${esc(g.id)}" ${collectionGroupFilter===String(g.id)?'selected':''}>${esc(groupCaption(g))}</option>`).join('')}</select>
- <select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${['Pendiente','No llegó','Con abonos','Liquidado','Cancelado'].map(s=>`<option value="${s}" ${statusFilter===s?'selected':''}>${s}</option>`).join('')}</select>
+ <select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${['Pendiente','No llegó','Con abonos','Liquidado','Informativo','Cancelado'].map(s=>`<option value="${s}" ${statusFilter===s?'selected':''}>${s}</option>`).join('')}</select>
  </div>`;}
 function collectionDateFilter(){
  return `<form id="collection-dates" class="collection-dates">
@@ -83,6 +85,7 @@ function attendanceGroup(sale){
 }
 function saleActions(sale){
  if(sale.cancelledOn)return '—';
+ if(isInformativeSale(sale))return sale.informativeGroup?'Registrado en el corte':`<button class="table-action" data-informative-sale="${sale.id}">Asignar al corte ↗</button>`;
  const operation=operationFor(sale);
  const collect=`<button class="table-action" data-pay="${sale.id}">${operation?'Ver cobro ↗':'Registrar cobro ↗'}</button>`;
  if(page!=='cobranza')return collect;
@@ -97,6 +100,8 @@ function saleActions(sale){
  return actions.length>1?`<div class="commission-actions">${actions.join('')}</div>`:collect;
 }
 document.addEventListener('click',async event=>{
+ const info=event.target.closest('[data-informative-sale]');
+ if(info){openInformativeSale(Number(info.dataset.informativeSale));return;}
  const edit=event.target.closest('[data-edit-cobro]');
  if(edit){openOperation(edit.dataset.editCobro,true);return;}
  const button=event.target.closest('[data-attendance]');
@@ -112,7 +117,36 @@ document.addEventListener('click',async event=>{
  }catch(error){toast(error.message);}
  finally{button.disabled=false;}
 });
-function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong>${routeLabel(s)?`<small>${esc(routeLabel(s))}</small>`:''}</div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td>${page==='cobranza'?`<td class="collection-type">${esc(operationFor(s)?.tipo||'—')}</td>`:''}<td>${stateBadge(status(s))}</td><td>${saleActions(s)}</td></tr>`).join('');}
+function openInformativeSale(id){
+ const sale=workSales().find(s=>s.id===id&&isInformativeSale(s)&&!s.informativeGroup&&!s.cancelledOn);
+ if(!sale||!liveMode())return;
+ if(operatorWorkspace()&&!workGroup()){openWorkspace();return;}
+ const groups=workGroups().filter(g=>g.open&&g.advisor===sale.advisor&&canWriteInGroup(g.id));
+ if(!groups.length){toast('Selecciona o crea un corte abierto del mismo asesor.');return;}
+ let dialog=document.getElementById('informative-dialog');
+ if(!dialog){document.body.insertAdjacentHTML('beforeend','<dialog id="informative-dialog" class="operation-dialog" aria-labelledby="informative-title"></dialog>');dialog=document.getElementById('informative-dialog');}
+ dialog.innerHTML=`<form id="informative-form"><div class="dialog-head"><h2 id="informative-title">Registrar informativo</h2><button type="button" class="icon-button" data-close-informative aria-label="Cerrar">✕</button></div>
+ <p><strong>${esc(sale.name)} · ${esc(sale.folio)}</strong></p><p>${esc(informativeType(sale))} · Ya registrado en Diferencias.</p>
+ <label>Grupo / corte<select name="group" required>${groups.map(g=>`<option value="${g.id}" ${g.id===activeGroupId?'selected':''}>${esc(groupCaption(g))}</option>`).join('')}</select></label>
+ <p class="muted">Se incluirá en el corte con $0.00 de cobro y sin generar otra comisión.</p>
+ <input type="hidden" name="sale" value="${sale.id}"><p class="management-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" data-close-informative>Cancelar</button><button class="button primary" type="submit">Registrar informativo</button></div></form>`;
+ dialog.showModal();
+}
+document.addEventListener('click',event=>{if(event.target.closest('[data-close-informative]')){const d=document.getElementById('informative-dialog');if(!d?.dataset.saving)d?.close();}});
+document.addEventListener('cancel',event=>{if(event.target.id==='informative-dialog'&&event.target.dataset.saving)event.preventDefault();},true);
+document.addEventListener('submit',async event=>{
+ const form=event.target;if(form.id!=='informative-form')return;event.preventDefault();
+ const d=document.getElementById('informative-dialog'),save=form.querySelector('button[type=submit]');
+ if(d.dataset.saving||!liveMode())return;
+ const sale=workSales().find(s=>s.id===Number(form.elements.sale.value)&&isInformativeSale(s)&&!s.informativeGroup&&!s.cancelledOn);
+ const group=workGroups().find(g=>g.id===Number(form.elements.group.value)&&g.open&&g.advisor===sale?.advisor&&canWriteInGroup(g.id));
+ if(!sale||!group){form.querySelector('[role=alert]').textContent='Selecciona un corte abierto del mismo asesor.';return;}
+ d.dataset.saving='true';save.disabled=true;
+ try{await window.AmorRemote.command('sale.informative',{sale:sale.id,group:group.id});d.close();toast('Folio registrado en el corte como informativo.');}
+ catch(e){form.querySelector('[role=alert]').textContent=e.message;}
+ finally{delete d.dataset.saving;save.disabled=false;}
+});
+function rows(list){return list.map(s=>`<tr><td><div class="client"><span class="initials">${esc(initials(s.name))}</span><div><strong>${esc(s.name)}</strong>${routeLabel(s)?`<small>${esc(routeLabel(s))}</small>`:''}</div></div></td><td>${esc(s.folio)}</td>${page==='cobranza'?`<td>${s.date?esc(s.date.split('-').reverse().join('/')):'—'}</td>`:''}<td class="money">${mxn(s.amount)}</td><td class="money"><strong class="inline-total">${mxn(balance(s))}</strong></td>${page==='cobranza'?`<td class="collection-type">${esc(isInformativeSale(s)?informativeType(s):operationFor(s)?.tipo||'—')}</td>`:''}<td>${stateBadge(status(s))}</td><td>${saleActions(s)}</td></tr>`).join('');}
 function table(list){return `<div class="table-scroll"><table><thead><tr><th>CLIENTE / RUTA</th><th>FOLIO</th>${page==='cobranza'?'<th>FECHA DE VENTA</th>':''}<th>VENTA</th><th>SALDO</th>${page==='cobranza'?'<th>TIPO</th>':''}<th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>${rows(list)}</tbody></table>${list.length?'':'<div class="empty">No hay ventas que coincidan con estos filtros.</div>'}</div>`;}
 function routeTitle(index){
  if(!liveMode())return 'Ruta '+String(index+1).padStart(2,'0');
@@ -306,7 +340,7 @@ function navigate(){
 function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.display='none',4500);}
 function openPayment(id){openOperation(id);}
 function csv(filename,rows){const protect=v=>typeof v==='string'&&/^(?:[\t\r\n]|\s*[=+\-@])/.test(v)?"'"+v:v;const content='\uFEFF'+rows.map(row=>row.map(value=>'"'+String(protect(value??'')).replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8;'}));const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast(liveMode()?'Reporte descargado.':'Reporte de demostración descargado.');}
-function exportSales(){csv(liveMode()?'SICAR_ventas.csv':'AMOR_ventas_DEMO.csv',[['Folio','Cliente','Ruta','Venta','Modalidad','Nota crédito','Ganancia vendedora','Ajuste','Comisión promotora','Abonado','Saldo','Estado','Fecha de cancelación'],...filtered().map(s=>[s.folio,s.name,routeLabel(s),s.amount,operationFor(s)?.tipo||'',operationFor(s)?.nota||0,operationFor(s)?.gananciaVendedora||0,operationFor(s)?.ajuste||0,operationFor(s)?.comisionPromotora||0,paid(s),balance(s),status(s),s.cancelledOn||''])]);}
+function exportSales(){csv(liveMode()?'SICAR_ventas.csv':'AMOR_ventas_DEMO.csv',[['Folio','Cliente','Ruta','Venta','Modalidad','Nota crédito','Ganancia vendedora','Ajuste','Comisión promotora','Abonado','Saldo','Estado','Fecha de cancelación'],...filtered().map(s=>[s.folio,s.name,routeLabel(s),s.amount,isInformativeSale(s)?informativeType(s):operationFor(s)?.tipo||'',operationFor(s)?.nota||0,operationFor(s)?.gananciaVendedora||0,operationFor(s)?.ajuste||0,operationFor(s)?.comisionPromotora||0,paid(s),balance(s),status(s),s.cancelledOn||''])]);}
 document.addEventListener('click',event=>{const pay=event.target.closest('[data-pay]');if(pay){openPayment(pay.dataset.pay);return;}const route=event.target.closest('[data-route]');if(route){if(!canViewWorkGroup(ledger.groups[Number(route.dataset.route)]?.id))return;event.preventDefault();routeFilter=route.dataset.route;collectionRouteFilter='';collectionGroupFilter=String(ledger.groups[Number(route.dataset.route)]?.id??'');collectionPage=1;query='';statusFilter='';if(location.hash==='#cobranza'){page='cobranza';render();}else location.hash='cobranza';return;}const action=event.target.closest('[data-action]')?.dataset.action;if(action==='payment')openPayment();if(action==='rutas')location.hash='rutas';if(action==='export')exportSales();if(action==='export-payments')csv('AMOR_abonos_DEMO.csv',[['Folio','Cliente','Fecha','Monto','Forma','Observaciones'],...payments.map(p=>{const s=sales.find(s=>s.id===p.sale);return [s.folio,s.name,p.date,p.amount,p.method,p.notes];})]);if(action==='export-routes')csv('AMOR_rutas_DEMO.csv',[['Ruta','Ventas','Total vendido','Total abonado','Saldo'],...routeNames.map((r,i)=>{const list=sales.filter(s=>s.route===i);return [r,list.length,list.reduce((a,s)=>a+s.amount,0),list.reduce((a,s)=>a+paid(s),0),list.reduce((a,s)=>a+balance(s),0)];})]);if(action==='refresh'&&liveMode())window.AmorRemote.refresh().then(()=>toast('Datos actualizados.')).catch(error=>toast(error.message));if(action==='reset'&&!liveMode()&&confirm('¿Borrar los cobros, abonos y comisiones de demostración de este navegador?')){try{saveLedger({...ledger,operations:[],payments:[],commissions:[],differences:[],recoveries:[],enrollments:[],overdue:[],closings:[],audit:[],commands:[],groups:ledger.groups.map(g=>({...g,open:true,closedAt:null}))});render();toast('Demostración restablecida.');}catch{toast('No se pudo restablecer el almacenamiento.');}}});
 document.addEventListener('submit',event=>{
  if(event.target.id!=='collection-dates')return;

@@ -26,7 +26,7 @@ function buildCutExport(group,advisorCommission=null){
   }
  }
  const absences=new Map(ledger.absences.filter(a=>a.group===group.id).map(a=>[a.sale,a]));
- const detail=sales.filter(s=>operations.get(s.id)?.group===group.id||absences.has(s.id)||paymentTotals.has(s.id))
+ const detail=sales.filter(s=>operations.get(s.id)?.group===group.id||absences.has(s.id)||paymentTotals.has(s.id)||s.informativeGroup===group.id)
   .sort((a,b)=>String(a.date).localeCompare(String(b.date))||a.id-b.id);
  const commissionsBySale=new Map(ledger.commissions
   .filter(c=>c.paid&&(c.paidGroup??c.group)===group.id&&c.group===group.id&&c.sale).map(c=>[c.sale,c.amount]));
@@ -45,6 +45,11 @@ function buildCutExport(group,advisorCommission=null){
   cutLine('heading',cutHeadings)
  ];
  for(const [i,sale] of detail.entries()){
+  if(isInformativeSale(sale)&&sale.informativeGroup===group.id){
+   rows.push(cutLine('detail',{A:i+1,B:informativeType(sale),C:sale.folio,D:sale.name,F:sale.amount,
+    I:0,J:0,K:0,L:0,M:0,N:0,O:0,P:0,Q:sale.cancelledOn?'CANCELADO':'INFORMATIVO',R:0}));
+   continue;
+  }
   const candidate=operations.get(sale.id);
   const operation=candidate?.group===group.id?candidate:null,absence=absences.get(sale.id),n=rows.length+1;
   const type=candidate?.tipo??paymentTypes.get(sale.id);

@@ -255,15 +255,19 @@ function showImportPreview(result,advisor){
   const {negative=0,zero=0} = result.omittedTotals??{};
   const cancelled = rows.filter(({row})=>row.cancellation);
   const visible = [...cancelled,...rows.filter(({row})=>!row.cancellation)].slice(0,30);
-  importPreview=rows.map(({row})=>row);
+  // In production, send unchanged tickets too: the server may find a prior
+  // Difference that was registered after an earlier import. No duplicate sale
+  // or income is created by this check.
+  importPreview=liveMode()?result.rows:rows.map(({row})=>row);
   document.getElementById('import-preview').innerHTML=`<p>${rows.length} listas para guardar · ${existing} duplicadas conocidas · ${result.issues.length} por revisar</p>
+    ${liveMode()?'<p class="muted">Al guardar se compararán los folios con Diferencias del mismo asesor. Los que coincidan quedarán como informativos, sin grupo y sin cobros ni comisiones nuevas.</p>':''}
     ${cancelled.length?`<p><span class="pill cancelled">${cancelled.length} con estado Cancelado</span> Estos folios quedan bloqueados para cobranza.</p>`:''}
     ${negative||zero?`<p class="muted">Tickets omitidos por su total (${[negative&&`${negative} con total negativo`,zero&&`${zero} con total en cero`].filter(Boolean).join(' y ')}). Solo se guardan ventas con un total mayor a cero.</p>`:''}
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Folio</th><th>Cliente</th><th>Total</th><th>Estado</th></tr></thead>
     <tbody>${visible.map(({row,folio})=>`<tr><td>${esc(row.date)}</td><td>${esc(folio)}</td><td>${esc(row.name)}</td><td>${mxn(row.amount)}</td><td>${row.cancellation?'<span class="pill cancelled">Cancelado</span>':'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
     ${rows.length>30?'<p>Se muestran las primeras 30 ventas.</p>':''}
     ${result.issues.length?`<details><summary>Ver renglones omitidos</summary><ul>${result.issues.slice(0,100).map(i=>`<li>${esc(i.row)} · ${esc(i.message)}</li>`).join('')}</ul>${result.issues.length>100?'<p>Se muestran los primeros 100 avisos.</p>':''}</details>`:''}`;
-  document.getElementById('import-save').disabled=!rows.length;
+  document.getElementById('import-save').disabled=!importPreview.length;
 }
 
 if(typeof document!=='undefined'){
@@ -318,7 +322,7 @@ document.addEventListener('submit',async event=>{
       result={insertadas:rows.length,duplicadas:0,canceladas:rows.filter(row=>row.cancellation).length};
     }
     clearImportPreview();
-    toast(`${result.insertadas} ventas nuevas · ${result.duplicadas} duplicadas omitidas${result.canceladas?` · ${result.canceladas} marcadas como canceladas`:''}.`);
+    toast(`${result.insertadas} ventas nuevas · ${result.duplicadas} duplicadas omitidas${result.canceladas?` · ${result.canceladas} marcadas como canceladas`:''}${result.informativas?` · ${result.informativas} informativas sin grupo`:''}${result.informativas_por_revisar?` · ${result.informativas_por_revisar} coincidencias requieren revisión`:''}.`);
   }catch(error){status.textContent=error.message;save.disabled=false;}
 });
 }

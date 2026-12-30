@@ -27,8 +27,8 @@ function reportMonth(now=new Date()){
   const to=reportDate(now);
   return {from:to.slice(0,7)+'-01',to};
 }
-const reportStatus=kind=>({general:['Pendiente','No llegó','Con abonos','Liquidado','Cancelado'],
-  cobros:['Pendiente','Con abonos','Liquidado','Sin registro','Sin abono','Dev. Todo','No llegó','Cancelado'],comisiones:['Pendiente','Seleccionada','Pagada'],
+const reportStatus=kind=>({general:['Pendiente','No llegó','Con abonos','Liquidado','Informativo','Cancelado'],
+  cobros:['Pendiente','Con abonos','Liquidado','Informativo','Sin registro','Sin abono','Dev. Todo','No llegó','Cancelado'],comisiones:['Pendiente','Seleccionada','Pagada'],
   cierres:['Cuadrado','Faltante','Sobrante']})[kind]||[];
 
 function generalReportRows(groupIndex,advisorIndex){
@@ -41,15 +41,15 @@ function generalReportRows(groupIndex,advisorIndex){
     if(group&&(!prior||String(group.closedAt||group.date||'')>String(prior.closedAt||prior.date||'')||(String(group.closedAt||group.date||'')===String(prior.closedAt||prior.date||'')&&group.id>prior.id)))lastAbsence.set(absence.sale,group);
   }
   return sales.map(s=>{
-    const operation=operations.get(s.id),absence=lastAbsence.get(s.id),group=groupIndex.get(operation?.group);
+    const operation=operations.get(s.id),absence=lastAbsence.get(s.id),group=groupIndex.get(operation?.group??s.informativeGroup);
     const cut=(group||absence)?.open===false?'cerrado':'pendiente';
     const cutLabel=group?group.open?'Abierto':'Cerrado':absence?(absence.open?'Abierto sin cobro':'Cerrado sin cobro'):'Sin grupo';
     const applied=operation?.pagoCliente??0;
-    const amount=AmorRules.informativos.includes(operation?.tipo)?0:applied,balance=s.cancelledOn?0:operation?.saldo??s.amount;
-    const state=s.cancelledOn?'Cancelado':balance===0?'Liquidado':(currentAbsences.has(s.id)||!operation&&absence)?'No llegó':applied>0?'Con abonos':'Pendiente';
+    const amount=isInformativeSale(s)||AmorRules.informativos.includes(operation?.tipo)?0:applied,balance=s.cancelledOn||isInformativeSale(s)?0:operation?.saldo??s.amount;
+    const state=s.cancelledOn?'Cancelado':isInformativeSale(s)?'Informativo':balance===0?'Liquidado':(currentAbsences.has(s.id)||!operation&&absence)?'No llegó':applied>0?'Con abonos':'Pendiente';
     return {group:(group||absence)?.id,advisor:s.advisor||group?.advisor,date:reportDate(s.date),state,cut,amount,balance,
       cells:[reportDay(s.date),advisorIndex.get(s.advisor||group?.advisor)||'',group?groupCaption(group):'',cutLabel,
-        s.folio,s.name,operation?.tipo||'',s.amount,amount,balance,state,reportDay(s.cancelledOn),absence?groupCaption(absence):'']};
+        s.folio,s.name,isInformativeSale(s)?informativeType(s):operation?.tipo||'',s.amount,amount,balance,state,reportDay(s.cancelledOn),absence?groupCaption(absence):'']};
   });
 }
 
@@ -69,17 +69,17 @@ function reportRows(kind){
     const operations=new Map(ledger.operations.map(o=>[o.sale,o]));
     const absences=new Set(ledger.absences.map(a=>a.sale));
     return sales.map(s=>{
-      const o=operations.get(s.id),group=groupIndex.get(o?.group);
+      const o=operations.get(s.id),group=groupIndex.get(o?.group??s.informativeGroup),informative=isInformativeSale(s);
       const applied=o?.pagoCliente??0;
-      const cash=AmorRules.informativos.includes(o?.tipo)?0:applied;
-      const remaining=s.cancelledOn?0:o?.saldo??s.amount;
+      const cash=informative||AmorRules.informativos.includes(o?.tipo)?0:applied;
+      const remaining=s.cancelledOn||informative?0:o?.saldo??s.amount;
       const returned=o&&['Consigna','Consigna/PXC','Especial','Especial 60%'].includes(o.tipo)&&o.nota>0&&o.nota>=s.amount-1;
-      const state=s.cancelledOn?'Cancelado':returned?'Dev. Todo':!o?(absences.has(s.id)?'No llegó':'Sin registro'):
+      const state=s.cancelledOn?'Cancelado':informative?'Informativo':returned?'Dev. Todo':!o?(absences.has(s.id)?'No llegó':'Sin registro'):
         remaining===0?'Liquidado':applied>0?'Con abonos':AmorRules.informativos.includes(o.tipo)?'Sin abono':'Pendiente';
-      const ventaDate=reportDate(s.date),recordDate=reportDate(o?.date);
-      return {group:o?.group,advisor:s.advisor||group?.advisor,date:ventaDate,recordDate,state,sale:s.id,concept:o?.tipo||'',amount:cash,balance:returned?0:remaining,
-        cells:[reportDay(ventaDate),group?groupCaption(group):'',advisorIndex.get(s.advisor||group?.advisor)||'',s.folio,s.name,o?.tipo||'',s.amount,
-          o?.nota??0,o?.montoNeto??s.amount,o?.montoBase??0,o?.gananciaVendedora??0,o?.ajuste??0,applied,returned?0:remaining,state,o?.comisionPromotora??0,cash,reportMoment(o?.date)]};
+      const ventaDate=reportDate(s.date),recordDate=reportDate(o?.date??s.informativeAt),concept=informative?informativeType(s):o?.tipo||'';
+      return {group:o?.group??s.informativeGroup,advisor:s.advisor||group?.advisor,date:ventaDate,recordDate,state,sale:s.id,concept,amount:cash,balance:returned?0:remaining,
+        cells:[reportDay(ventaDate),group?groupCaption(group):'',advisorIndex.get(s.advisor||group?.advisor)||'',s.folio,s.name,concept,s.amount,
+          o?.nota??0,o?.montoNeto??s.amount,o?.montoBase??0,o?.gananciaVendedora??0,o?.ajuste??0,applied,returned?0:remaining,state,o?.comisionPromotora??0,cash,reportMoment(o?.date??s.informativeAt)]};
     });
   }
   if(kind==='abonos')return ledger.payments.map(p=>row(p,[...reference(p),p.correction?'Corrección':'Abono',p.method,p.amount,p.notes]));

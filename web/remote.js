@@ -28,9 +28,10 @@
       groups,ticketsEnabled:!!rows.ticketsEnabled, advisors:rows.advisors.map(a => ({id:String(a.id),name:a.nombre,routeNumber:a.numero_ruta})),
       sales:rows.sales.map(v => {
         const c = collectionBySale.get(v.id);
-        const route=groupIndex.get(c?.id_grupo)??-1;
+        const route=groupIndex.get(c?.id_grupo??v.id_grupo_informativo)??-1;
         return {id:v.id,route,advisor:String(v.id_asesor),
-          date:v.fecha,folio:v.folio,name:v.cliente_nombre,amount:v.monto,cancelledOn:v.cancelada_el,importGroup:v.id_grupo_importacion};
+          date:v.fecha,folio:v.folio,name:v.cliente_nombre,amount:v.monto,cancelledOn:v.cancelada_el,importGroup:v.id_grupo_importacion,
+          informative:v.diferencias_informativas??[],informativeGroup:v.id_grupo_informativo,informativeAt:v.informativo_asignado_en};
       }),
       absences:(rows.absences??[]).map(a=>({group:a.id_grupo,sale:a.id_venta,balance:a.saldo})),
       operations:rows.collections.map(c => {

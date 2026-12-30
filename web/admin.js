@@ -103,7 +103,7 @@ const adminOptions={
   users:['Usuarios','Crear usuarios y administrar accesos.','Abrir usuarios'],
   advisorCommission:['Comisión del asesor','Consulta privada de la comisión que corresponde a cada corte cerrado.','Consultar comisión'],
   cutEditor:['Editar corte','Corrige todos los movimientos y el arqueo de un corte desde una sola pantalla.','Editar corte'],
-  records:['Correcciones','Editar o eliminar contratos, comisiones, diferencias y recuperaciones.','Abrir correcciones'],
+  records:['Correcciones','Editar o eliminar contratos, comisiones y diferencias.','Abrir correcciones'],
   move:['Corregir grupo','Mover un cobro, abono o registro sin pago al grupo correcto.','Abrir cambio de grupo'],
   tickets:['Tickets de cobro','Configurar la impresión de tickets.'],
   remove:['Eliminar grupo abierto','Revisar los movimientos que se eliminarán y los folios que quedarán disponibles.','Administrar borrado'],
@@ -111,7 +111,7 @@ const adminOptions={
 };
 let adminTab='';
 const adminRecordTypes={enrollments:'Contratos / inscripciones',commissions:'Comisiones pagadas',
-  overdue:'Comisiones atrasadas',differences:'Diferencias',recoveries:'Recuperaciones'};
+  overdue:'Comisiones atrasadas',differences:'Diferencias',recoveries:'Recuperaciones históricas'};
 let adminRecordKind='enrollments',adminRecordGroup='',adminRecordQuery='',adminRecordId=null;
 let adminOrigin='',adminDestination='',adminMoveQuery='',adminRemoveGroup='';
 const adminReference=id=>sales.find(s=>s.id===id);
@@ -146,6 +146,7 @@ function adminMenu(){
 function adminRecords(){
   return ledger[adminRecordKind].filter(row=>
     (adminRecordKind!=='commissions'||row.paid)
+    &&(adminRecordKind!=='recoveries'||!row.pending)
     &&(!adminRecordGroup||String(row.group)===adminRecordGroup)
     &&(!adminRecordQuery||normalize([row.name||adminReference(row.sale)?.name,row.folio||adminReference(row.sale)?.folio,row.tipo,adminGroupName(row.group)].join(' ')).includes(normalize(adminRecordQuery)))
   ).sort((a,b)=>String(adminRecordKind==='commissions'?b.paidAt:b.date)
@@ -181,6 +182,8 @@ function adminRecordForm(row){
 }
 
 function adminCorrectionsView(){
+  const legacy=ledger.recoveries.some(r=>!r.pending);
+  if(!legacy&&adminRecordKind==='recoveries'){adminRecordKind='enrollments';adminRecordId=null;}
   const rows=adminRecords();
   const editing=rows.find(r=>r.id===adminRecordId);
   const money=value=>value==null?'':mxn(value);
@@ -197,7 +200,7 @@ function adminCorrectionsView(){
   }[adminRecordKind];
   const withFolio=adminRecordKind!=='enrollments';
   return `<div class="page-actions module-tabs" aria-label="Registros para corregir">
-    ${Object.entries(adminRecordTypes).map(([kind,title])=>`<button type="button" class="button ${kind===adminRecordKind?'primary':'secondary'}"
+    ${Object.entries(adminRecordTypes).filter(([kind])=>kind!=='recoveries'||legacy).map(([kind,title])=>`<button type="button" class="button ${kind===adminRecordKind?'primary':'secondary'}"
       data-admin-kind="${kind}" aria-pressed="${kind===adminRecordKind}">${title}</button>`).join('')}</div>
    <section class="panel report-card"><form id="admin-record-filter"><div class="form-grid">
     ${adminSelect('group','Grupo',[['','Todos'],...adminGroups()],adminRecordGroup)}
@@ -495,7 +498,7 @@ document.addEventListener('click',async event=>{
 
 // Editor administrativo: el ID del corte (no el nombre) identifica su historial.
 const cutEditTabs={collection:'Cobros y liquidaciones',payment:'Abonos',commissions:'Comisiones',overdue:'Comisiones atrasadas',
-  differences:'Garantías, diferencias y bonos',recoveries:'Recuperaciones',enrollments:'Inscripciones',closing:'Arqueo y gastos'};
+  differences:'Garantías, diferencias y bonos',recoveries:'Recuperaciones del corte',enrollments:'Inscripciones',closing:'Arqueo y gastos'};
 let cutEditGroup='',cutEditKind='collection',cutEditQuery='',cutEditRecord=null;
 function clearCutEditor(){cutEditGroup='';cutEditKind='collection';cutEditQuery='';cutEditRecord=null;}
 function openCutEditor(group){
@@ -517,6 +520,7 @@ function cutEditExpenseRow(expense={}){
     ${adminMoneyField('expenseAmount','Importe',expense.monto??0)}<button type="button" class="table-action" data-cut-remove-expense>Quitar gasto</button></div>`;
 }
 function cutEditForm(row,kind){
+  if(kind==='recoveries'&&row.pending)return '<p class="empty">Este abono está vinculado a Pendientes. Consulta su historial en ese módulo.</p>';
   const isCollection=kind==='collection',isPayment=kind==='payment',isClosing=kind==='closing';
   const op=isPayment?ledger.operations.find(o=>o.sale===row.sale):row;
   let fields='';
@@ -577,7 +581,7 @@ function cutEditorView(){
   html+=`<section class="panel report-card"><div class="panel-head"><h2>${esc(groupCaption(g))}</h2><strong>${g.open?'Abierto':'Cerrado · conserva su fecha de cierre'}</strong></div>
     <dl class="calculation">${[['Cobros',report.cobros],['Comisiones pagadas',report.commissions],['Comisiones atrasadas',report.overdue],['Diferencias',report.differences],['Importe del corte',report.total]].map(([name,amount])=>`<div class="summary-total"><dt>${name}</dt><dd class="money">${mxn(amount)}</dd></div>`).join('')}</dl>
     </section><div class="page-actions module-tabs" aria-label="Movimientos del corte">
-    ${Object.entries(cutEditTabs).map(([kind,label])=>`<button type="button" class="button ${kind===cutEditKind?'primary':'secondary'}" data-cut-edit-kind="${kind}" aria-pressed="${kind===cutEditKind}">${label}</button>`).join('')}</div>`;
+    ${Object.entries(cutEditTabs).filter(([kind])=>kind!=='recoveries'||cutEditKind==='recoveries'||ledger.recoveries.some(r=>r.group===g.id)).map(([kind,label])=>`<button type="button" class="button ${kind===cutEditKind?'primary':'secondary'}" data-cut-edit-kind="${kind}" aria-pressed="${kind===cutEditKind}">${label}</button>`).join('')}</div>`;
   if(cutEditKind==='closing'){
     return html+(close?cutEditForm(cutEditRecord||close,'closing'):'<section class="panel report-card"><p class="empty">Aún no tiene arqueo. Cierra el corte normalmente desde Arqueo y cierres.</p></section>');
   }
@@ -589,7 +593,7 @@ function cutEditorView(){
       <td>${esc(cutEditFolio(r))}</td><td>${esc(cutEditName(r))}</td><td>${esc(reportMoment(r.date))}</td>
       <td>${esc(r.tipo||r.method||'—')}</td><td class="money">${mxn(cutEditAmount(r,kind))}</td>
       <td>${kind==='collection'?mxn(r.saldo):['commissions','overdue'].includes(kind)?(r.paid?'<strong class="status paid">Pagada</strong>':'Pendiente'):r.correction?'Ajuste':'—'}</td>
-      <td><button type="button" class="table-action" data-cut-edit-record="${esc(r.id)}">Editar</button></td></tr>`),'Sin movimientos en este corte.')}</section>`;
+      <td>${kind==='recoveries'&&r.pending?'<a href="#pendientes" class="table-action">Ver Pendientes</a>':`<button type="button" class="table-action" data-cut-edit-record="${esc(r.id)}">Editar</button>`}</td></tr>`),'Sin movimientos en este corte.')}</section>`;
 }
 function cutEditPreview(form){
   if(cutEditKind!=='collection'||!cutEditRecord)return;

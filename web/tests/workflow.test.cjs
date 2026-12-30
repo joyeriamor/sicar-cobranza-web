@@ -815,3 +815,48 @@ test('ambas exportaciones muestran la comisión del asesor sin leyenda justo deb
   assert.equal(a.run("rows.find(r=>r.kind==='receipt').values.I"),0);
  }
 });
+
+test('Operaciones retira la captura antigua de recuperaciones sin perder el saldo del corte',()=>{
+ const a=start();
+ a.run("ledger.recoveries=[{id:'1',group:1,amount:500},{id:'2',group:1,amount:100,pending:9}];auxiliaryTab='recoveries';");
+ const html=a.run('auxiliaryView()');
+ assert.doesNotMatch(html,/data-aux-tab="recoveries"|recovery.create|Registrar recuperación/);
+ assert.match(html,/Registrar diferencia/);
+ assert.equal(a.run('AmorWorkflow.summary(ledger,1).recoveries'),600);
+});
+test('Correcciones solo ofrece edición de recuperaciones históricas, no los abonos vinculados',()=>{
+ const a=start();
+ a.run("window.AmorRemote={live:true,admin:true};ledger.recoveries=[{id:'2',group:1,amount:100,pending:9}];adminRecordKind='recoveries';");
+ assert.doesNotMatch(a.run('adminCorrectionsView()'),/Recuperaciones históricas/);
+ a.run("ledger.recoveries.push({id:'1',group:1,amount:500});adminRecordKind='recoveries';");
+ assert.equal(a.run('adminRecords().length'),1);
+ assert.equal(a.run('adminRecords()[0].id'),'1');
+ assert.match(a.run("cutEditForm(ledger.recoveries[0],'recoveries')"),/vinculado a Pendientes/);
+});
+
+test('Un folio informativo de Diferencias no se cobra ni se asigna hasta elegir corte',()=>{
+ const a=start();
+ a.run("window.AmorRemote={live:true,admin:true};page='cobranza';sales[0].informative=[{id:4,tipo:'Contado'},{id:5,tipo:'PXC'}];");
+ assert.equal(a.run('status(sales[0])'),'Informativo');
+ assert.equal(a.run('balance(sales[0])'),0);
+ assert.equal(a.run('collectionGroupId(sales[0])'),null);
+ assert.match(a.run('rows([sales[0]])'),/Contado \/ PXC/);
+ assert.match(a.run('saleActions(sales[0])'),/Asignar al corte/);
+ assert.doesNotMatch(a.run('saleActions(sales[0])'),/data-pay|data-attendance/);
+ const row=a.run("reportRows('general')[0]");
+ assert.equal(row.state,'Informativo');assert.equal(row.amount,0);assert.equal(row.balance,0);
+ assert.equal(a.run("buildCutExport(ledger.groups[0]).some(r=>r.kind==='detail'&&r.values.C===sales[0].folio)"),false);
+ a.run('sales[0].informativeGroup=ledger.groups[0].id');
+ assert.equal(a.run('collectionGroupId(sales[0])'),1);
+ const detail=a.run("buildCutExport(ledger.groups[0]).find(r=>r.kind==='detail'&&r.values.C===sales[0].folio)");
+ assert.equal(detail.values.B,'Contado / PXC');assert.equal(detail.values.Q,'INFORMATIVO');assert.equal(detail.values.I,0);assert.equal(detail.values.M,0);
+ assert.equal(a.run('AmorWorkflow.summary(ledger,1).total'),0);
+ assert.doesNotMatch(a.run('saleActions(sales[0])'),/Asignar al corte/);
+});
+test('Una reimportación real envía folios conocidos para permitir el cruce histórico',()=>{
+ const a=start();
+ a.run("window.AmorRemote={live:true,admin:true};sales[0].date='2026-12-01';sales[0].folio='001';var ticket={date:sales[0].date,folio:sales[0].folio,name:sales[0].name,amount:sales[0].amount};showImportPreview({rows:[ticket],issues:[]},ledger.advisors[0]);");
+ assert.equal(a.run('importPreview.length'),1);
+ assert.match(a.node('import-preview').innerHTML,/se compararán los folios con Diferencias/);
+ assert.equal(a.node('import-save').disabled,false);
+});
